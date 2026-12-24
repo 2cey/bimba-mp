@@ -1,0 +1,82 @@
+<!-- Bimba as a fruit: the app's icon. An original drawing (not FL Studio's fruit logo). art/make_icon.py renders it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="skin" cx="0.36" cy="0.34" r="0.78">
+      <stop offset="0" stop-color="#e39bff"/>
+      <stop offset="0.38" stop-color="#b04af0"/>
+      <stop offset="0.74" stop-color="#7a22bd"/>
+      <stop offset="1" stop-color="#3d0b66"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a6f45c"/>
+      <stop offset="1" stop-color="#1f8a3a"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c9b6ec"/>
+    </linearGradient>
+    <radialGradient id="eyeglow">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.55" stop-color="#f3d9ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#f3d9ff" stop-opacity="0"/>
+    </radialGradient>
+    <!-- the fruit: two round shoulders, a dip for the stem, a soft point at the chin -->
+    <path id="fruit" d="M512 262 C 566 196, 700 176, 804 236 C 918 304, 968 448, 934 592 C 892 768, 716 912, 556 980
+                        C 528 992, 496 992, 468 980 C 308 912, 132 768, 90 592 C 56 448, 106 304, 220 236 C 324 176, 458 196, 512 262 Z"/>
+    <clipPath id="inside"><use href="#fruit"/></clipPath>
+  </defs>
+
+  <!-- sticker edge, outline, body -->
+  <use href="#fruit" fill="none" stroke="#ffffff" stroke-width="58" stroke-linejoin="round"/>
+  <use href="#fruit" fill="url(#skin)" stroke="#16051f" stroke-width="28" stroke-linejoin="round"/>
+  <g clip-path="url(#inside)">
+    <path d="M934 500 C 920 730, 740 900, 520 990 L 960 1000 Z" fill="#240542" opacity="0.45"/>
+    <ellipse cx="236" cy="520" rx="52" ry="128" fill="#ffffff" opacity="0.17" transform="rotate(14 236 520)"/>
+  </g>
+
+  <!-- brows -->
+  <path d="M208 468 C 280 420, 388 440, 466 532 C 372 500, 288 494, 208 468 Z" fill="#16051f"/>
+  <path d="M816 468 C 744 420, 636 440, 558 532 C 652 500, 736 494, 816 468 Z" fill="#16051f"/>
+
+  <!-- eyes -->
+  <ellipse cx="342" cy="560" rx="132" ry="84" fill="url(#eyeglow)"/>
+  <ellipse cx="682" cy="560" rx="132" ry="84" fill="url(#eyeglow)"/>
+  <path d="M258 538 C 316 512, 400 526, 446 584 C 390 622, 296 608, 258 538 Z" fill="#ffffff" stroke="#16051f" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M766 538 C 708 512, 624 526, 578 584 C 634 622, 728 608, 766 538 Z" fill="#ffffff" stroke="#16051f" stroke-width="16" stroke-linejoin="round"/>
+
+  <!-- nose -->
+  <path d="M488 566 C 484 622, 456 648, 452 672 C 450 700, 484 696, 500 688 C 512 702, 528 700, 538 688 C 556 698, 580 696, 572 670 C 566 646, 544 622, 540 566"
+        fill="none" stroke="#3d0b66" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- the grin -->
+  <path d="M250 706 C 344 746, 440 732, 512 726 C 584 732, 680 746, 774 706 C 744 850, 626 912, 512 912 C 398 912, 280 850, 250 706 Z"
+        fill="#2a0436" stroke="#16051f" stroke-width="22" stroke-linejoin="round"/>
+  <clipPath id="mouth"><path d="M250 706 C 344 746, 440 732, 512 726 C 584 732, 680 746, 774 706 C 744 850, 626 912, 512 912 C 398 912, 280 850, 250 706 Z"/></clipPath>
+  <g clip-path="url(#mouth)">
+    <path d="M250 700 C 344 746, 440 732, 512 726 C 584 732, 680 746, 774 700 L 760 786 C 660 816, 364 816, 264 786 Z" fill="#ffffff"/>
+    <path d="M300 866 C 380 838, 644 838, 724 866 L 700 912 L 324 912 Z" fill="#efe4ff"/>
+    <g stroke="#b497d6" stroke-width="10">
+      <path d="M340 724 L 350 806 M 424 726 L 428 812 M 512 724 L 512 814 M 600 726 L 596 812 M 684 724 L 674 806"/>
+      <path d="M392 846 L 398 908 M 472 840 L 474 912 M 552 840 L 550 912 M 632 846 L 626 908"/>
+    </g>
+  </g>
+  <!-- cheek creases -->
+  <path d="M212 676 C 232 700, 244 720, 250 744 M 812 676 C 792 700, 780 720, 774 744" fill="none" stroke="#3d0b66" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- cap -->
+  <path d="M236 410 C 232 236, 344 138, 512 138 C 680 138, 792 236, 788 410 C 700 366, 324 366, 236 410 Z"
+        fill="url(#cap)" stroke="#16051f" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M190 424 C 300 344, 724 344, 834 424 C 846 446, 822 462, 796 454 C 660 402, 364 402, 228 454 C 202 462, 178 446, 190 424 Z"
+        fill="#8d4bd1" stroke="#16051f" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M512 142 C 430 190, 396 278, 392 372 M 512 142 C 594 190, 628 278, 632 372" fill="none" stroke="#a892d6" stroke-width="7"/>
+  <text x="512" y="326" text-anchor="middle" font-family="'Segoe Script', 'Segoe Print', cursive" font-weight="700" font-size="118"
+        fill="#16051f" transform="rotate(-4 512 300)">bimba</text>
+
+  <!-- stem and leaf, out of the cap's button -->
+  <path d="M512 146 C 508 104, 488 72, 452 50" fill="none" stroke="#ffffff" stroke-width="66" stroke-linecap="round"/>
+  <path d="M520 112 C 572 16, 700 6, 794 56 C 744 152, 616 182, 520 112 Z" fill="none" stroke="#ffffff" stroke-width="50" stroke-linejoin="round"/>
+  <path d="M512 146 C 508 104, 488 72, 452 50" fill="none" stroke="#16051f" stroke-width="44" stroke-linecap="round"/>
+  <path d="M512 146 C 508 104, 488 72, 452 50" fill="none" stroke="#8a5a2b" stroke-width="20" stroke-linecap="round"/>
+  <path d="M520 112 C 572 16, 700 6, 794 56 C 744 152, 616 182, 520 112 Z" fill="url(#leaf)" stroke="#16051f" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M540 108 C 610 74, 688 62, 762 64" fill="none" stroke="#146b2b" stroke-width="12" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,17 @@
+<!-- FL's startup splash while Bimba-Multiplayer is loaded. art/make_icon.py renders it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="804" height="520" viewBox="0 0 804 520">
+  <defs>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#7a2fd0" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#7a2fd0" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="neon" x="-20%" y="-60%" width="140%" height="220%">
+      <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#ff3fbf" flood-opacity="1"/>
+    </filter>
+  </defs>
+  <rect width="804" height="520" fill="#150f1f"/>
+  <circle cx="402" cy="210" r="290" fill="url(#glow)"/>
+  <image href="bimba-fruit.svg" x="212" y="14" width="380" height="380"/>
+  <text x="402" y="478" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-weight="800" font-size="62"
+        textLength="708" lengthAdjust="spacingAndGlyphs" fill="#ffd9f4" filter="url(#neon)">BIMBA-MULTIPLAYER</text>
+</svg>

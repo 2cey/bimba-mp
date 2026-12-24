@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Join a Bimba-Multiplayer session</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 15vh auto; padding: 0 1rem; text-align: center; color-scheme: light dark; }
+  a, button { display: inline-block; font: inherit; padding: .7rem 1.2rem; margin: .3rem; border-radius: .5rem; border: 1px solid #888; cursor: pointer; }
+  a { background: #6d5ae6; border-color: #6d5ae6; color: #fff; text-decoration: none; }
+  small { display: block; margin-top: 1.5rem; opacity: .7; }
+  [hidden] { display: none; }
+</style>
+<h1 id="title">Bimba-Multiplayer</h1>
+<p><a id="open" hidden>Open Bimba-Multiplayer</a> <button id="copy" type="button" hidden>Copy invite</button></p>
+<p id="msg" role="status">This link has no invite in it. Ask your friend to send it again.</p>
+<small>Only join someone you know. You need Bimba-Multiplayer installed and opened once.</small>
+<script>
+  // the part after # never leaves the browser: <host PC's key>:<password>:<name>
+  const m = /^#[a-z2-7]{52}:[A-Za-z0-9]{1,63}(?::([^:#?\s"'<>]{0,200}))?$/.exec(location.hash);
+  if (m) {
+    let name = "";
+    try { name = decodeURIComponent(m[1] || ""); } catch { }
+    document.getElementById("title").textContent = name ? "Join " + name : "Join a session";
+    const open = document.getElementById("open"), copy = document.getElementById("copy"), msg = document.getElementById("msg");
+    open.href = "bimba:" + location.hash.slice(1);
+    open.hidden = copy.hidden = false;
+    msg.textContent = "Nothing happens? Copy the invite, open Bimba-Multiplayer and click Join.";
+    copy.onclick = () => navigator.clipboard.writeText(location.href)
+      .then(() => msg.textContent = "Copied. Now open Bimba-Multiplayer and click Join.",
+            () => msg.textContent = "Couldn't copy. Copy the address from the address bar.");
+  }
+  onhashchange = () => location.reload();
+</script>
+</html>

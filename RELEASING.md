@@ -1,0 +1,15 @@
+# Releasing
+
+1. `client\build.bat`, then `fl2025\client\build.bat`. Commit.
+2. `py -3.12 release.py` builds the public copy and stops if a key, the webhook or this account's name is in it.
+3. `py -3.12 release.py --publish` pushes the source to [2cey/bimba-mp](https://github.com/2cey/bimba-mp) and makes
+   the release. The version button in everyone's app sees it at their next start.
+
+`update-signing.key` signs every release: back it up and never share it. Without it installed copies can't be
+updated.
+
+**Crash reports from the public build** need the relay deployed once: see `fl2025/report-relay/worker.mjs`.
+Without `fl2025/report-url.txt` the public build sends nothing.
+
+**Code signing** (no Windows warnings): [SignPath Foundation](https://signpath.org/terms) signs open source for free,
+but needs an OSI license on every part, which flim's code does not have yet.

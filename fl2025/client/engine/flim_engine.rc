@@ -1,0 +1,44 @@
+#include <windows.h>
+#include "../common/flim_res.h"
+#include "../common/flim_version.h"
+
+// IDC_HNOTE: the time limit note (empty for an untimed session).
+IDD_HOSTED DIALOGEX 0, 0, 260, 146
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Bimba-Multiplayer - you're hosting"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "Send the link and the password to the people you invite. They click Connect in Bimba-Multiplayer and enter both.", -1, 10, 8, 240, 20
+    EDITTEXT        IDC_HINFO, 10, 32, 240, 56, ES_MULTILINE | ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_HNOTE, 10, 94, 240, 24
+    PUSHBUTTON      "Copy", IDC_HCOPY, 144, 124, 56, 16
+    DEFPUSHBUTTON   "OK", IDOK, 204, 124, 46, 16
+END
+
+// Startup splash: replaces FL's Artwork\Skins\Default\Title.png in this process only.
+IDR_SPLASH RCDATA "splash.png"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     FLIM_VER_Y, FLIM_VER_M, FLIM_VER_D, 0
+PRODUCTVERSION  FLIM_VER_Y, FLIM_VER_M, FLIM_VER_D, 0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "ProductName",     "Bimba-Multiplayer"
+            VALUE "FileDescription", "Bimba-Multiplayer engine"
+            VALUE "FileVersion",     FLIM_VERSION
+            VALUE "ProductVersion",  FLIM_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+// Toolbar badge: the bean next to "flim v.YY.MM.DD".
+IDI_BEAN ICON "../launcher/flim.ico"

@@ -1,0 +1,76 @@
+<p align="center"><img src="art/bimba.png" alt="Bimba, a purple fruit in a cap" width="180"></p>
+<h1 align="center">Bimba-Multiplayer</h1>
+<p align="center"><b>Make music together in FL Studio, live.</b><br>
+Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples stay in sync.</p>
+<p align="center">
+  <a href="https://github.com/2cey/bimba-mp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/2cey/bimba-mp?label=download&color=b04dff&style=for-the-badge"></a>
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/2cey/bimba-mp/total?color=ff4fb8&style=for-the-badge">
+  <img alt="FL Studio 2024, 2025 and 2026" src="https://img.shields.io/badge/FL%20Studio-2024%20%7C%202025%20%7C%202026-7a22e6?style=for-the-badge">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2a1c46?style=for-the-badge">
+</p>
+
+<p align="center"><img src="docs/session.gif" alt="The session window: the dancing Bimba, tempo, who is here and what they changed" width="800"></p>
+
+| Start screen | Settings |
+|---|---|
+| <img src="docs/start.png" alt="Start screen: host a session, add a friend, join a friend" width="520"> | <img src="docs/settings.png" alt="Settings: username, friends, Discord status, who may join" width="300"> |
+
+## Get it
+
+1. Download **Bimba-Multiplayer-Setup.exe** from [the latest release](https://github.com/2cey/bimba-mp/releases/latest) and run it.
+   Windows warns about it, because it is not code signed: **More info > Run anyway**.
+2. Pick a username.
+
+## Play together
+
+- **Host:** click *Host a session*. Your invite is copied: send it to your friend.
+- **First time joining:** copy their invite, click *Add <name> and join*. They are saved as your friend.
+- **After that:** click *Join <name>* while they are hosting.
+- The host gets a popup for each new person. *Settings* can let friends in without asking.
+
+No port forwarding and no server to run: the PCs connect directly, encrypted, or through n0's relays when they can't.
+
+## What you get
+
+- Live sync of notes, patterns, playlist, mixer, channels, plugin settings and samples
+- A warning when your friend doesn't have a plugin you loaded
+- Join mid-session, automatic backups, *Recover after a crash*
+- Reactions, a "Session Wrapped" card, optional Discord status
+- A version button, bottom right: **green** current, **yellow** update, **red** very old. Click to update.
+
+## FL Studio versions
+
+| FL Studio | Builds | Plays with |
+|---|---|---|
+| 2024 | 24.2.0 to 24.2.2 | 2025 (the 2024 person hosts) |
+| 2025 | 25.1.0 to 25.2.5 | 2025 and 2024 |
+| 2026 | 26.1.7 to 26.2.3 | 2026 |
+
+Not every build has been tried live. Third-party plugins must be installed on both PCs.
+
+## Privacy
+
+- The host sees a log of what joiners change (file names, not folders).
+- At first start the app asks whether it may send crash logs to the developer. Account names, invites, passwords
+  and IP addresses are removed first. Say no and nothing is sent.
+
+## Build it yourself
+
+Windows, MSVC Build Tools and Node.js. `client\build.bat` (FL 2026), `fl2025\client\build.bat` (FL 2024 and 2025),
+then `py fl2025\package.py`. To sign your own updates, delete `fl2025/client/launcher/update_key.h` before building.
+More: [client](client/README.md), [fl2025](fl2025/README.md), [releasing](RELEASING.md).
+
+## Credits
+
+Bimba-Multiplayer is a changed version of these, and would not exist without them:
+
+- **[flim](https://github.com/fckwader/flim) by fckwader**, where it all comes from.
+- **[Pulp](https://github.com/thatrandomalt/Pulp) by thatrandomalt**, the FL Studio 2026 engine (Apache-2.0).
+- **[cashflowbeatz](https://github.com/cashflowbeatz)**, note merging (`client/common/flim_notes_crdt.h`).
+- dumbpipe, Node.js, ws and MakeHuman: see [THIRD-PARTY](THIRD-PARTY.md).
+
+See [NOTICE](NOTICE) for what is whose, and [LICENSE](LICENSE). flim itself has no license: its code remains
+fckwader's.
+
+*Not made by, affiliated with or endorsed by Image-Line. FL Studio is their trademark. It runs extra code inside FL
+and can crash it: keep backups.*

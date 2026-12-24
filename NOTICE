@@ -1,0 +1,36 @@
+Pulp
+Copyright 2026 thatrandomalt
+
+Pulp is based on flim by fckwader (https://github.com/fckwader/flim).
+
+Pulp is licensed under the Apache License, Version 2.0 (see LICENSE). You may use,
+change and sell it. If you redistribute Pulp or a work based on it, you must keep this
+NOTICE file (section 4(d) of the license), say that you changed it, and credit both
+Pulp and flim, for example:
+
+    Based on Pulp by thatrandomalt (https://github.com/thatrandomalt/Pulp),
+    which is based on flim by fckwader (https://github.com/fckwader/flim).
+
+flim was published without a license. The parts of Pulp that come from flim remain
+the work of their author, fckwader; the Apache License above covers what was added
+and changed in Pulp, not flim's original code.
+
+client/common/flim_notes_crdt.h (note merging) is by cashflowbeatz
+(https://github.com/cashflowbeatz), from flim pull request #1, used unchanged, and
+remains his work.
+
+FL Studio is a trademark of Image-Line. Pulp is not made by, affiliated with or
+endorsed by Image-Line, and contains no FL Studio code or files.
+
+Bimba-Multiplayer is a changed version of Pulp (2026-12-23): renamed, recoloured, new icon and splash,
+separate data folders, self-update removed. Pulp's orange logo is not included.
+
+Changed since (2026-12-24): FL Studio 2026 builds up to 26.2.3, new logo, missing-plugin warnings and
+fixes in client/.
+
+fl2025/ is the FL Studio 2024 and 2025 version: a changed version of flim by fckwader, which was
+published without a license. See above: that code remains fckwader's.
+
+Shipped with it:
+- dumbpipe by n0 (https://github.com/n0-computer/dumbpipe), MIT or Apache-2.0: the internet invites.
+- The 3D Bimba is rendered from MakeHuman / MPFB assets (https://static.makehumancommunity.org), CC0.
