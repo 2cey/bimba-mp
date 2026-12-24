@@ -2128,6 +2128,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             if (!GetEnvironmentVariableW(L"PULP_PASSWORD", pw, 256)) pw[0] = 0;
             pulpcfg_get(L"fl_dir", dir, MAX_PATH * 2);
             p = launch(dir, url, pw, NULL);
+            // PULP_WAIT: the app that started this holds the connection to an FL 2025 host open while FL runs
+            if (p && GetEnvironmentVariableW(L"PULP_WAIT", NULL, 0)) WaitForSingleObject(p, INFINITE);
             if (p) CloseHandle(p);
             return p ? 0 : 1;
         }

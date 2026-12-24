@@ -48,9 +48,14 @@ No port forwarding and no server to run: the PCs connect directly, encrypted, or
 |---|---|---|
 | 2024 | 24.2.0 to 24.2.2 | 2025 (the 2024 person hosts) |
 | 2025 | 25.1.0 to 25.2.5 | 2025 and 2024 |
-| 2026 | 26.1.7 to 26.2.3 | 2026 |
+| 2026 | 26.1.7 to 26.2.3 | 2026, and joining a 2025 / 2024 host (experimental) |
 
 Not every build has been tried live. Third-party plugins must be installed on both PCs.
+
+**FL 2026 with FL 2025 / 2024 (experimental):** the person on the older FL hosts, and the FL 2026 person picks their
+FL 2026 and joins with the invite. Notes, the playlist, patterns, channels, knobs and plugins sync. Effect slots 11
+to 25, new arrangements and other FL 2026-only features stay on the FL 2026 side. Don't save over the host's project
+from FL 2026 if the host needs to open it: an older FL can't.
 
 ## Privacy
 

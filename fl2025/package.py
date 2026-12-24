@@ -77,7 +77,8 @@ Mixing 2024 and 2025: the FL 2024 person has to host. Third-party VSTs must be
 installed on both PCs.
 Different 25.2 builds can play together. Best if the OLDER one hosts: if the newer one
 hosts, the older FL tries their project anyway and may fail to open it.
-FL Studio 2026 is a separate mode (fl26 folder): no mixing with FL 2025. FL 26.1.7 to 26.2.3 sync;
+FL Studio 2026 runs from the fl26 folder. It can also join a friend who hosts with FL 2025 or 2024
+(experimental: effect slots 11 to 25 and new arrangements don't sync). FL 26.1.7 to 26.2.3 sync;
 a newer one may not (the app says why and leaves FL alone).
 
 BACKUPS: a copy of your project is saved every 2 minutes in Documents\\bimba\\backups (the last 60).

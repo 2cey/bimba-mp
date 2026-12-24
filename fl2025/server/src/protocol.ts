@@ -44,6 +44,7 @@ export type ClientMsg =
   // server's owner key (FLIM_OWNER_KEY) asks for the reserved slot 00 instead.
   | { t: "host"; user: UserInfo; password: string; owner?: string; notes?: NotesMode }
   | { t: "join"; user: UserInfo; session: string; password: string; caps?: string[] } // session = slot id ("03")
+  | { t: "join_room"; user: UserInfo; password: string; caps?: string[] } // an FL 2026 friend's app (bridge.ts)
   | { t: "snapshot"; flp: string } // leader seeds/updates the project blob
   | { t: "project_swap"; flp: string } // leader only; replaces the project
   | { t: "op"; op: Op }

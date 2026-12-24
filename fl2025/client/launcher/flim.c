@@ -227,7 +227,7 @@ static void fl26_config(const wchar_t *flDir, const wchar_t *name) {
     WritePrivateProfileStringW(L"Bimba-Multiplayer", L"ask_join", have[0] == L'1' ? L"0" : NULL, ini);
 }
 
-static int start_fl26(const wchar_t *here) {
+static int start_fl26(const wchar_t *here, int wait) {
     wchar_t exe[MAX_PATH], dir[MAX_PATH];
     STARTUPINFOW si; PROCESS_INFORMATION pi;
     ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
@@ -237,8 +237,21 @@ static int start_fl26(const wchar_t *here) {
         fail_box(NULL, L"The FL Studio 2026 version is missing:\n%s", exe);
         return 1;
     }
+    if (wait) WaitForSingleObject(pi.hProcess, INFINITE);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return 0;
+}
+
+// FL 2026 joins a friend's FL 2025 / 2024 session with its own engine; the host's server translates
+// (server/src/bridge.ts). pulp.exe stays until that FL closes, and this app with it: the connection to the
+// host runs here.
+static int join_fl26(const wchar_t *here, const wchar_t *pw) {
+    wchar_t url[48];
+    swprintf_s(url, 48, L"ws://127.0.0.1:%d", g_joinPort);
+    SetEnvironmentVariableW(L"PULP_AUTOCONNECT", url);
+    SetEnvironmentVariableW(L"PULP_PASSWORD", pw);
+    SetEnvironmentVariableW(L"PULP_WAIT", L"1");
+    return start_fl26(here, 1);
 }
 
 // First run: the Windows user name, so there is nothing to type. It is shown on the start screen.
@@ -511,7 +524,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wcscpy_s(dir, MAX_PATH * 2, found[sel].dir);
     if (!flDir[0]) flimcfg_set(L"fl_dir", dir);
     if (found[sel].support == FL_UNSUPPORTED) report_engine_bg(here, dir, found[sel].ver, name);
-    if (found[sel].v[0] == 26) { fl26_config(dir, name); return start_fl26(here); }
+    if (found[sel].v[0] == 26 && pick != PICK_JOIN) { fl26_config(dir, name); return start_fl26(here, 0); }
     if (pick == PICK_RECOVER) {
         if (!recover_copy(recovered)) { fail_box(NULL, L"There is no automatic save from the last week."); return 1; }
         pick = PICK_HOST;
@@ -530,6 +543,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             fail_box(NULL, L"%s", why);
             return 1;
         }
+        if (found[sel].v[0] == 26) { fl26_config(dir, name); return join_fl26(here, pw); }    // (only a join gets here)
         if (pick == PICK_HOST) ask_watch();
         if (launch(dir, recovered[0] ? recovered : NULL, &fl) != 0 || !fl) return 1;
         static SessionView view;

@@ -1,5 +1,9 @@
 import crypto from "crypto";
 import { WebSocket } from "ws";
+import fs from "fs";
+import path from "path";
+import { blobDir } from "./blobs";
+import { flVersion, fromFl26, toFl26 } from "./bridge";
 import { addWsEgress } from "./egress";
 import { LOCK_TTL_MS, NotesMode, Op, PeerInfo, Role, ServerMsg, UnitKey, UserInfo } from "./protocol";
 
@@ -9,6 +13,7 @@ export interface Client {
   role: Role;
   alive: boolean; // for ping/pong liveness
   ip: string;
+  fl26?: boolean; // an FL 2026 friend in this FL 2025 / 2024 session (bridge.ts)
 }
 
 interface Lock {
@@ -37,6 +42,7 @@ export class Session {
   readonly endsAt: number | null; // time limit (null = none)
   readonly notesMode: NotesMode;   // the host's choice, fixed for the session
   private pwHash: Buffer;
+  private hostFl = ""; // the FL version of the leader's project
   private ended = false;
   private clients = new Set<Client>();
   private locks = new Map<UnitKey, Lock>();
@@ -58,6 +64,11 @@ export class Session {
 
   passwordOk(given: unknown): boolean {
     return crypto.timingSafeEqual(sha(typeof given === "string" ? given : ""), this.pwHash);
+  }
+
+  // Is this the sample store key of an FL 2026 friend who is in? (Pulp derives it from the password.)
+  fl26Key(given: string): boolean {
+    return given === this.pwHash.toString("hex") && [...this.clients].some((c) => c.fl26);
   }
 
   hasUser(id: string): boolean {
@@ -161,7 +172,34 @@ export class Session {
       }
     }
     this.seq += 1;
-    this.broadcast({ t: "op", seq: this.seq, from: from.user.id, op }, from);
+    if (from.user.id === this.leaderId && op.kind === "project.load") this.hostFl = flVersion(op.data);
+    let other: Op | null | undefined; // the same op for peers on the other FL line (made once, if there are any)
+    for (const c of this.clients) {
+      if (c === from) continue;
+      let out: Op | null = op;
+      if (!c.fl26 !== !from.fl26) {
+        if (other === undefined) other = from.fl26 ? this.fromBridge(op) : toFl26(op);
+        out = other;
+      }
+      if (out) send(c.ws, { t: "op", seq: this.seq, from: from.user.id, op: out });
+    }
+  }
+
+  // An FL 2026 friend's op for the others. Its app sends a large one as {"kind":"big","h":<sha256>}, with the
+  // whole message in the sample store.
+  private fromBridge(op: Op): Op | null {
+    if (op.kind === "big") {
+      try {
+        const h = String(op.h);
+        if (!/^[0-9a-f]{64}$/.test(h)) return null;
+        op = JSON.parse(fs.readFileSync(path.join(blobDir(this.blobKey), h), "utf8")).op as Op;
+        if (!op || typeof op !== "object") return null;
+      } catch {
+        console.log(`[${this.code}] a large change from the FL 2026 side couldn't be read`);
+        return null;
+      }
+    }
+    return fromFl26(op, this.hostFl);
   }
 
   acquire(from: Client, key: UnitKey): void {

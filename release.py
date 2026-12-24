@@ -3,9 +3,10 @@ and a release that the app's version button and new users download from.
 
     client\\build.bat and fl2025\\client\\build.bat first, everything committed, then:
     py -3.12 release.py              dry run: builds and checks in fl2025/client/out/public, uploads nothing
-    py -3.12 release.py --publish    pushes and makes the release
+    py -3.12 release.py --publish    pushes and makes a pre-release: it has a public link to scan, and nobody's
+                                     version button sees it yet
     add --reuse to upload exactly the build the last run made (the file that was virus-scanned)
-    add --scanned once that Setup.exe is on virustotal.com: the release notes then link to its result
+    add --scanned once that Setup.exe is on virustotal.com: it becomes the latest release, with a link to the result
 """
 import hashlib, io, os, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 
@@ -103,8 +104,9 @@ notes = ('New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: p
 if '--scanned' in sys.argv:
     notes += '\n\n**[VirusTotal scan of this setup](%s)**' % scan
 if subprocess.run(['gh', 'release', 'view', tag, '--repo', REPO], capture_output=True).returncode:
-    run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag, '--latest',
-        '--notes', notes)
+    run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag,
+        '--latest' if '--scanned' in sys.argv else '--prerelease', '--notes', notes)
 else:                                                 # --reuse of a released build: its files stay, the text is new
-    run('gh', 'release', 'edit', tag, '--repo', REPO, '--notes', notes)
+    live = ['--prerelease=false', '--latest'] if '--scanned' in sys.argv else []
+    run('gh', 'release', 'edit', tag, '--repo', REPO, '--notes', notes, *live)
 print('https://github.com/%s/releases/tag/%s' % (REPO, tag))

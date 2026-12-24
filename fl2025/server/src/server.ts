@@ -132,6 +132,11 @@ function updateFile(url: string): string | undefined {
 }
 
 const httpServer = http.createServer((req, res) => {
+  const fl26 = req.headers["x-pulp-key"]; // an FL 2026 friend's sample requests (bridge.ts)
+  if (typeof fl26 === "string") {
+    const s = [...sessions.values()].find((x) => x.fl26Key(fl26));
+    if (s) req.headers["x-flim-key"] = s.blobKey;
+  }
   if (handleBlob(req, res, (key) => blobKeys.has(key), clientIp(req))) return;
   const url = (req.url ?? "").split("?")[0];
   const update = req.method === "GET" ? updateFile(url) : undefined;
@@ -159,6 +164,7 @@ interface Conn {
   session?: Session;
   tokens: number;
   tokensAt: number;
+  fl26?: boolean; // joined as an FL 2026 friend (bridge.ts)
   refused?: boolean; // hanging up: nothing more is read from it
   asking?: boolean; // waiting for the host to let it in
 }
@@ -211,6 +217,11 @@ function askHost(ws: WebSocket, conn: Conn, session: Session, user: UserInfo, ad
 }
 
 function handlePreSession(ws: WebSocket, conn: Conn, msg: ClientMsg): void {
+  // An FL 2026 friend joins "a room"; a self-hosted server has the one session.
+  if (msg.t === "join_room" && !PUBLIC) {
+    conn.fl26 = true;
+    msg = { t: "join", session: PUBLIC_SLOTS[0], user: msg.user, password: msg.password, caps: msg.caps };
+  }
   if (msg.t !== "host" && msg.t !== "join") return fail(ws, "not_joined", "Host or join a session first.");
   const budget = egressRefusal(conn.ip); // data budget (egress.ts): no new sessions / members
   if (budget) return refuse(ws, "data_limit", budget);
@@ -278,12 +289,12 @@ function handlePreSession(ws: WebSocket, conn: Conn, msg: ClientMsg): void {
     if (session.declined.has(user.id)) return refuse(ws, "declined", "The host didn't let you in.");
     return askHost(ws, conn, session, user, () => handlePreSession(ws, conn, msg)); // checked again: things change
   }
-  const client: Client = { ws, user, role: "member", alive: true, ip: conn.ip };
+  const client: Client = { ws, user, role: "member", alive: true, ip: conn.ip, fl26: conn.fl26 };
   conn.client = client;
   conn.session = session;
   session.touch();
   session.add(client);
-  console.log(`[${slot}] ${user.name} joined; peers=${session.size}`);
+  console.log(`[${slot}] ${user.name} joined${conn.fl26 ? " with FL 2026" : ""}; peers=${session.size}`);
 }
 
 function handleInSession(ws: WebSocket, client: Client, session: Session, msg: ClientMsg): void {
