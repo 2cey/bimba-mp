@@ -2,7 +2,9 @@
 
 1. `client\build.bat`, then `fl2025\client\build.bat`. Commit.
 2. `py -3.12 release.py` builds the public copy and stops if a key, the webhook or this account's name is in it.
-3. `py -3.12 release.py --publish` pushes the source to [2cey/bimba-mp](https://github.com/2cey/bimba-mp) and makes
+3. Upload `fl2025/client/out/public/Bimba-Multiplayer-Setup.exe` (never the other Setup: it holds the webhook) to
+   [virustotal.com](https://www.virustotal.com/gui/home/upload) and read the result.
+4. `py -3.12 release.py --publish --reuse --scanned` pushes the source to [2cey/bimba-mp](https://github.com/2cey/bimba-mp) and makes
    the release. The version button in everyone's app sees it at their next start.
 
 `update-signing.key` signs every release: back it up and never share it. Without it installed copies can't be

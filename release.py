@@ -5,8 +5,9 @@ and a release that the app's version button and new users download from.
     py -3.12 release.py              dry run: builds and checks in fl2025/client/out/public, uploads nothing
     py -3.12 release.py --publish    pushes and makes the release
     add --reuse to upload exactly the build the last run made (the file that was virus-scanned)
+    add --scanned once that Setup.exe is on virustotal.com: the release notes then link to its result
 """
-import io, os, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import hashlib, io, os, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FL25 = os.path.join(ROOT, 'fl2025')
@@ -74,6 +75,10 @@ check(app, secrets)
 check(assets, secrets)
 files = sorted(os.path.join(assets, f) for f in os.listdir(assets))
 print('%s: %d release files, %.0f MB, no private data found' % (tag, len(files), sum(map(os.path.getsize, files)) / 1e6))
+with open(os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'), 'rb') as f:
+    digest = hashlib.sha256(f.read()).hexdigest()
+scan = 'https://www.virustotal.com/gui/file/' + digest
+print('VirusTotal:', scan)
 if '--publish' not in sys.argv:
     sys.exit(0)
 
@@ -93,7 +98,13 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as clone:
     if run('git', 'status', '--porcelain', cwd=clone):
         run('git', 'commit', '-q', '-m', 'Bimba-Multiplayer ' + tag, cwd=clone)
         run('git', 'push', '-q', 'origin', 'HEAD:main', cwd=clone)
-run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag, '--latest',
-    '--notes', 'New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: press the version button.\n\n'
-               'The other files are what that button downloads.')
+notes = ('New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: press the version button.\n\n'
+         'The other files are what that button downloads.\n\nSHA-256 of the setup: `%s`' % digest)
+if '--scanned' in sys.argv:
+    notes += '\n\n**[VirusTotal scan of this setup](%s)**' % scan
+if subprocess.run(['gh', 'release', 'view', tag, '--repo', REPO], capture_output=True).returncode:
+    run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag, '--latest',
+        '--notes', notes)
+else:                                                 # --reuse of a released build: its files stay, the text is new
+    run('gh', 'release', 'edit', tag, '--repo', REPO, '--notes', notes)
 print('https://github.com/%s/releases/tag/%s' % (REPO, tag))

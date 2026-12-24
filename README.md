@@ -6,6 +6,7 @@ Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples s
   <a href="https://github.com/2cey/bimba-mp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/2cey/bimba-mp?label=download&color=b04dff&style=for-the-badge"></a>
   <img alt="Downloads" src="https://img.shields.io/github/downloads/2cey/bimba-mp/total?color=ff4fb8&style=for-the-badge">
   <img alt="FL Studio 2024, 2025 and 2026" src="https://img.shields.io/badge/FL%20Studio-2024%20%7C%202025%20%7C%202026-7a22e6?style=for-the-badge">
+  <a href="https://github.com/2cey/bimba-mp/releases/latest"><img alt="VirusTotal scan in the release notes" src="https://img.shields.io/badge/VirusTotal-scan%20in%20release%20notes-2ea44f?style=for-the-badge&logo=virustotal&logoColor=white"></a>
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2a1c46?style=for-the-badge">
 </p>
 
@@ -20,6 +21,9 @@ Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples s
 1. Download **Bimba-Multiplayer-Setup.exe** from [the latest release](https://github.com/2cey/bimba-mp/releases/latest) and run it.
    Windows warns about it, because it is not code signed: **More info > Run anyway**.
 2. Pick a username.
+
+The release notes link to a VirusTotal scan of the setup. A scanner or two may flag it on a machine-learning guess:
+it is unsigned and runs code inside FL Studio. All the source is here.
 
 ## Play together
 
