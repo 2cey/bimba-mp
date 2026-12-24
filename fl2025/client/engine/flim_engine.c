@@ -2444,6 +2444,14 @@ static void do_order(const QItem *it) {
     logmsg("CHAN reordered (remote): %d moves, %s", steps, ok ? "order matches" : "ORDER MISMATCH");
 }
 
+// Channels added in the middle of the rack (a sample dropped between two, a clone): from[i] = where channel i
+// was before, -1 if new. 0 if it wasn't only that.
+static int rack_inserted(void **now, int n, void **was, int nw, int *from) {
+    int i, j = 0;
+    for (i = 0; i < n; i++) from[i] = j < nw && now[i] == was[j] ? j++ : -1;
+    return n > nw && j == nw;
+}
+
 // Compare FL's channel list and plugin instances with what we knew.
 static void do_struct(void) {
     if (mix_count() != g_mixSeen) return;    // effects have moved: do_mixtracks re-reads them, nothing is compared
@@ -2510,7 +2518,26 @@ static void do_struct(void) {
                 slog("moved %d channels in the rack", moved);
             } else logmsg("CHAN list reordered with unknown channels; not synced");
             known_from_list();
-        } else if (!deleted) logmsg("CHAN list changed in an unsupported way (count %d -> %d)", g_nChKnown, n);
+        } else if (!deleted) {
+            static int from[MAX_CH];
+            if (n <= MAX_CH && rack_inserted(items, n, g_chKnown, g_nChKnown, from)) {
+                // each unit moves up with its channel, so no channel gets its neighbour's plugin state
+                for (i = n - 1; i >= 0; i--) {
+                    if (from[i] >= 0) g_chU[i] = g_chU[from[i]];
+                    else {
+                        memset(&g_chU[i], 0, sizeof(Unit));
+                        // a member sends it as an add: the host appends it, sees the racks differ and resends its project
+                        if (!g_isLeader) g_chU[i].addAt = now;
+                    }
+                    g_chU[i].inst = plugin_inst(items[i]);
+                    g_chU[i].hash = 0;
+                    g_chanPlugN[i] = 0;
+                }
+                plug_agreed_reset(1, 0);
+                logmsg("CHAN inserted in the middle of the rack (%d -> %d)", g_nChKnown, n);
+            } else logmsg("CHAN list changed in an unsupported way (count %d -> %d)", g_nChKnown, n);
+            if (g_isLeader) enqueue_unit(T_PROJSNAP, 0, 0, 0, 0, NULL);     // everyone takes the host's rack
+        }
         known_from_list();
         notes_rebaseline();          // the peer replays the same structural change
         InterlockedIncrement(&g_structGen);
@@ -2694,7 +2721,13 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
                 }
             }
             for (k = (int)*(unsigned *)(a + NOTES_COUNT) - 1; k >= 0; k--) g_noteDel(a, k, 0);
-            for (i = 0; i < n; i++) add(a, in + (size_t)i * NOTE_SIZE);
+            {   // never a note on a channel this FL doesn't have (the racks can differ for a moment): FL calls
+                // those invalid, and crashed a host that saved the project with one (friend's log, 24 Dec)
+                void **items; int nc = chan_list(&items);
+                for (i = 0; i < n; i++)
+                    if (*(uint16_t *)(in + (size_t)i * NOTE_SIZE + NOTE_GRP_OFS) < nc) add(a, in + (size_t)i * NOTE_SIZE);
+                    else logmsg("NOTES pattern %d: a note for a channel this FL doesn't have left out", p);
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("NOTES apply faulted pat %d", p); }
     LeaveCriticalSection(note_lock());
@@ -2999,7 +3032,14 @@ static void clips_apply(int arr, const unsigned char *recs, unsigned n) {
             // FL's own delete: mark every clip deleted, then purge (also frees their resources)
             for (j = 0; j < c && c <= 200000; j++) *(int32_t *)(d + (size_t)j * CLIP_SIZE + CLIP_DEL_OFS) = -1;
             if (c) purge(ca);
-            for (i = 0; i < n; i++) add(ca, in + (size_t)i * CLIP_SIZE);
+            {   // the same for a channel's clips (samples, automation): item < 0x5000 is a rack channel
+                void **items; int nc = chan_list(&items);
+                for (i = 0; i < n; i++) {
+                    uint32_t item = *(const uint32_t *)(in + (size_t)i * CLIP_SIZE + 4);
+                    if ((item & 0xFFFFu) == 0x5000u && (item >> 16) < 0x5000u && (int)(item >> 16) >= nc) continue;
+                    add(ca, in + (size_t)i * CLIP_SIZE);
+                }
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("CLIPS apply faulted arr %d", arr); }
     LeaveCriticalSection(note_lock());
@@ -4198,7 +4238,9 @@ static void bar_layout(void) {
         if (!IsWindow(c) || !IsWindowVisible(c)) continue;
         row_gap(c, c == (g_nrows ? g_rows[top] : g_netRow), &cl, &cr);
         cl += h / 4; cr -= h / 4; cg = cr - cl;
-        for (lv = 0; lv < 4 && level_w[lv] > cg; lv++) {}        // 4 = not even the small buttons
+        // 4 = not even the small buttons. FL also paints icons that are no window of their own beside its panels
+        // (bar_free can't see them), so anything bigger than the small buttons wants air on both sides.
+        for (lv = 0; lv < 4 && level_w[lv] + (lv < 3 ? 3 * h : 0) > cg; lv++) {}
         if (lv < best || (lv == best && lv == 4 && cg > bestGap) || (lv == best && lv < 4 && c == g_netRow)) {
             best = lv; bestGap = cg; row = c; l = cl; r = cr;
         }
@@ -4206,7 +4248,8 @@ static void bar_layout(void) {
     if (!row) return;
     gap = r - l;
     level = best < 4 ? best : 3;
-    w = gap;
+    w = best < 4 && level_w[level] < gap ? level_w[level] : gap;
+    l += (gap - w) / 2;              // only as wide as it needs, in the middle of the free stretch
     if (best == 4) {                 // no room anywhere: leftwards over FL's own, still clear of the close buttons
         w = level_w[3];
         l = max(0, r - w);
@@ -6790,6 +6833,10 @@ static void grp_local_change(int isPat, int idx, const unsigned char *cur, unsig
 static void grp_remote_apply(int isPat, int idx, unsigned g, const unsigned char *recs, unsigned n) {
     size_t sz = isPat ? NOTE_SIZE : CLIP_SIZE;
     unsigned nc = 0, ng = 0, nm = 0, nagr = 0;
+    void **items;
+    // one channel's notes, for a channel we don't have (yet): nothing is recorded as agreed, so a later edit
+    // here doesn't send it back as deleted
+    if (isPat && (int)g >= chan_list(&items)) { logmsg("NOTES pattern %d: channel %u isn't here, left out", idx, g); return; }
     unsigned char *cur = isPat ? notes_copy(idx, &nc) : clips_copy(idx, &nc);
     unsigned char *G = agreed_copy(isPat, idx, &ng);
     unsigned char *Ls = grp_sorted(cur, nc, isPat), *Gs = grp_sorted(G, ng, isPat), *Rs = grp_sorted(recs, n, isPat);

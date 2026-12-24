@@ -67,6 +67,13 @@ int main(int argc, char **argv) {
     bar_layout();
     b = bar_in(row2);
     ok = ok && GetParent(g_netBar) == row2 && b.left >= 1000 && b.right <= 1920;
+    {   // a narrow gap between two panels (a real FL 2025 layout): clear of the icon FL paints 4..41 px into it
+        HWND a = mk(L"TBlock", L"", row2, 1000, 0, 158, 41), z = mk(L"TBlock", L"", row2, 1523, 0, 397, 41);
+        bar_layout();
+        b = bar_in(row2);
+        ok = ok && GetParent(g_netBar) == row2 && b.left > 1158 + 41 && b.right < 1523;
+        DestroyWindow(a); DestroyWindow(z);
+    }
     fill(row2, 1000, 1920);                    // no room anywhere: never on the close buttons
     bar_layout();
     b = bar_in(g_netRow);
@@ -77,6 +84,13 @@ int main(int argc, char **argv) {
         bar_celebrate("", two);  ok = ok && !g_joinAt;          // no list yet
         bar_celebrate(two, one); ok = ok && !g_joinAt;          // someone left
         bar_celebrate(one, two); ok = ok && g_joinAt && !wcscmp(g_joinName, L"nova");
+    }
+    {   // channels added mid-rack are told apart from other rack changes
+        void *was[3] = { (void *)1, (void *)2, (void *)3 }, *mid[4] = { (void *)1, (void *)9, (void *)2, (void *)3 };
+        void *swapped[4] = { (void *)2, (void *)1, (void *)3, (void *)9 };
+        int from[4];
+        ok = ok && rack_inserted(mid, 4, was, 3, from) && from[0] == 0 && from[1] == -1 && from[2] == 1 && from[3] == 2;
+        ok = ok && !rack_inserted(swapped, 4, was, 3, from) && !rack_inserted(was, 3, was, 3, from);
     }
     printf(ok ? "OK\n" : "FAIL\n");
     return !ok;
