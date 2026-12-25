@@ -3,12 +3,13 @@ and a release that the app's version button and new users download from.
 
     client\\build.bat and fl2025\\client\\build.bat first, everything committed, then:
     py -3.12 release.py              dry run: builds and checks in fl2025/client/out/public, uploads nothing
-    py -3.12 release.py --publish    pushes and makes a pre-release: it has a public link to scan, and nobody's
-                                     version button sees it yet
-    add --reuse to upload exactly the build the last run made (the file that was virus-scanned)
-    add --scanned once that Setup.exe is on virustotal.com: it becomes the latest release, with a link to the result
+    py -3.12 release.py --publish    scans every exe and dll on VirusTotal (vt_scan.py), and only if Microsoft passes all
+                                     pushes and makes a pre-release, which nobody's version button sees yet
+    add --reuse to upload exactly the build the last run made
+    add --scanned to make it the latest release, with a link to the setup's scan
 """
 import hashlib, io, os, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import vt_scan
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FL25 = os.path.join(ROOT, 'fl2025')
@@ -25,7 +26,7 @@ def secrets_of_this_pc():
     found = [run('git', 'config', scope, 'user.email').encode() for scope in ('--global', '--local')]
     home = os.path.basename(os.path.expanduser('~'))
     found += [('Users\\' + home).encode(), ('Users/' + home).encode()]
-    for name in ('report-webhook.txt', 'update-signing.key', 'update-cloud.key'):
+    for name in ('report-webhook.txt', 'update-signing.key', 'update-cloud.key', 'vt-api.key'):
         p = os.path.join(FL25, name)
         if os.path.exists(p):
             with open(p, 'rb') as f:
@@ -82,6 +83,7 @@ scan = 'https://www.virustotal.com/gui/file/' + digest
 print('VirusTotal:', scan)
 if '--publish' not in sys.argv:
     sys.exit(0)
+vt_scan.check([f for f in files if f.endswith(('.exe', '.dll'))])    # nothing Microsoft flags goes public
 
 if subprocess.run(['gh', 'repo', 'view', REPO], capture_output=True).returncode:
     run('gh', 'repo', 'create', REPO, '--public', '--description', 'Make music together in FL Studio, live.')
@@ -101,8 +103,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as clone:
         run('git', 'push', '-q', 'origin', 'HEAD:main', cwd=clone)
 notes = ('New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: press the version button.\n\n'
          'The other files are what that button downloads.\n\nSHA-256 of the setup: `%s`' % digest)
-if '--scanned' in sys.argv:
-    notes += '\n\n**[VirusTotal scan of this setup](%s)**' % scan
+if '--scanned' in sys.argv:                           # every program file, not only the setup: see README
+    notes += '\n\n**VirusTotal scans** (Microsoft passed every file when published):\n'
+    for f in files:
+        if f.endswith(('.exe', '.dll')):
+            with open(f, 'rb') as src:
+                notes += '\n- [%s](https://www.virustotal.com/gui/file/%s)' % (os.path.basename(f), hashlib.sha256(src.read()).hexdigest())
 if subprocess.run(['gh', 'release', 'view', tag, '--repo', REPO], capture_output=True).returncode:
     run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag,
         '--latest' if '--scanned' in sys.argv else '--prerelease', '--notes', notes)

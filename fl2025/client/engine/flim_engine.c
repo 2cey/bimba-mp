@@ -2240,6 +2240,8 @@ static void do_load(const QItem *it) {
         if (hown && hown == hin) { u->hash = hown; u->suppressUntil = GetTickCount(); return; }
     }
     u->identAt = 0; u->lastAct = 0; u->burst = 0;
+    // before the load: FL can die inside it, and then "applied" never shows
+    logmsg("PLUG loading unit=%s %d/%d (%zu bytes)", it->unit == U_CH ? "ch" : "fx", it->a, it->b, n);
     wchar_t *w = dstr_new(it->path);
     int r = -1;
     __try { r = g_loadPreset(w, unit_mask(it->unit), obj, 0); }

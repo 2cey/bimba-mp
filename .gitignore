@@ -41,6 +41,7 @@ fl2025/update-signing.key
 fl2025/report-webhook.txt
 fl2025/report-url.txt
 fl2025/update-cloud.key
+fl2025/vt-api.key
 fl2025/server/node_modules/
 fl2025/server/dist/
 fl2025/report-relay/.wrangler/

@@ -28,6 +28,9 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
+            VALUE "CompanyName",     "2cey"
+            VALUE "LegalCopyright",  "github.com/2cey/bimba-mp"
+            VALUE "OriginalFilename", "bimba_engine.dll"
             VALUE "ProductName",     "Bimba-Multiplayer"
             VALUE "FileDescription", "Bimba-Multiplayer engine"
             VALUE "FileVersion",     FLIM_VERSION

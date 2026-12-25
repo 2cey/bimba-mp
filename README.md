@@ -22,8 +22,7 @@ Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples s
    Windows warns about it, because it is not code signed: **More info > Run anyway**.
 2. Pick a username.
 
-The release notes link to a VirusTotal scan of the setup. A scanner or two may flag it on a machine-learning guess:
-it is unsigned and runs code inside FL Studio. All the source is here.
+Some antivirus programs may flag it: see [why, and how to check it yourself](#antivirus-warnings).
 
 ## Play together
 
@@ -56,6 +55,27 @@ Not every build has been tried live. Third-party plugins must be installed on bo
 FL 2026 and joins with the invite. Notes, the playlist, patterns, channels, knobs and plugins sync. Effect slots 11
 to 25, new arrangements and other FL 2026-only features stay on the FL 2026 side. Don't save over the host's project
 from FL 2026 if the host needs to open it: an older FL can't.
+
+## Antivirus warnings
+
+A few smaller engines on VirusTotal flag some of these files. Their detection names (`ml`, `Heur`, `BehavesLike`,
+`Generic`) point to guesses from how a file looks or behaves, not a match with known malware. Likely reasons:
+
+- **It is not code signed**, and each release is a new file that few people have run.
+- **It runs code inside FL Studio.** The launcher starts FL and loads the engine DLL into it (`CreateRemoteThread`
+  and `LoadLibraryW`), a method malware uses too. FL's files on disk are not changed.
+- **It watches FL's window messages** with a Windows hook.
+- **It connects PCs over the internet** (`dumbpipe.exe`), and the version button downloads and replaces the app's files.
+
+Check it yourself instead of taking our word:
+
+- **Scans:** the release notes link to the VirusTotal result of every exe and dll. A release is published only if
+  Microsoft Defender's engine there passes all of them. Other engines may still flag some.
+- **Your download:** `Get-FileHash Bimba-Multiplayer-Setup.exe` in PowerShell must give the SHA-256 in the release notes.
+- **Source:** it is all here, the injection is in [flim.c](fl2025/client/launcher/flim.c), and you can
+  [build it yourself](#build-it-yourself).
+
+A scan is not a guarantee, and verdicts can change after a release.
 
 ## Privacy
 

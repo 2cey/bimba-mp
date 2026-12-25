@@ -2,12 +2,17 @@
 
 1. `client\build.bat`, then `fl2025\client\build.bat`. Commit.
 2. `py -3.12 release.py` builds the public copy and stops if a key, the webhook or this account's name is in it.
-3. `py -3.12 release.py --publish --reuse` pushes the source to [2cey/bimba-mp](https://github.com/2cey/bimba-mp) and makes
-   a pre-release, which no version button sees.
-4. Give [virustotal.com](https://www.virustotal.com/gui/home/url) the pre-release's Setup.exe download link and
-   read the result.
-5. `py -3.12 release.py --publish --reuse --scanned` makes it the latest release. The version button in everyone's
-   app sees it at their next start.
+3. Put a [VirusTotal](https://www.virustotal.com) API key (free account) in `fl2025/vt-api.key`, once.
+4. `py -3.12 release.py --publish --reuse --scanned` uploads every exe and dll to VirusTotal. If Microsoft flags
+   one, nothing is published. Otherwise it pushes the source to
+   [2cey/bimba-mp](https://github.com/2cey/bimba-mp) and makes the latest release, which the version button in
+   everyone's app sees at their next start.
+
+**Antivirus flags.** A rebuilt program is a new file to antivirus and can be flagged even when its code is the same.
+So both `build.bat` files keep an exe or dll while its sources and the script are unchanged (`keep.py`). Don't delete
+the `out` folders without a reason, and don't change compiler settings without scanning the result (`vt_scan.py`).
+If Microsoft flags a file, report it at <https://www.microsoft.com/en-us/wdsi/filesubmission> ("Software developer")
+and publish that same build once it is cleared.
 
 `update-signing.key` signs every release: back it up and never share it. Without it installed copies can't be
 updated.
