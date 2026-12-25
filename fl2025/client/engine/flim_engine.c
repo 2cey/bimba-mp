@@ -5094,7 +5094,7 @@ static void on_project_load(const char *m) {
             free(d);
             net_disconnect();
             net_status(NET_ERR, "Host has another FL build (%s)", theirs);
-            net_alert("The host needs the same FL Studio release as you (same 25.x).\n\n"
+            net_alert("The host has a newer FL Studio than you: update yours, or let the person with the older FL host.\n\n"
                       "The host has %s, you have %s, so Bimba-Multiplayer left the session.", theirs, mine);
             return;
         }
@@ -8567,10 +8567,10 @@ static void state_diff_log(const char *what, const unsigned char *a, size_t an, 
 // by a newer FL (25.1: its own Yes / No / Get latest version box), and "Yes" there, inside a load
 // flim makes, crashes FL (25.1.6.4997: a double free right after it; FL's own File > Open
 // survives). Marking the data with the older version doesn't help: FL then calls the newer data
-// invalid. Projects go leader -> member, but plugin / channel states go both ways, so a session
-// needs one FL build. The leader's project carries the leader's (FLP event 199): a member of another
-// release doesn't load it, says why and leaves. A newer patch of the same release is relabelled and
-// tried anyway (project_fit): the owner chose that over refusing.
+// invalid. Projects go leader -> member, but plugin / channel states go both ways. The leader's
+// project carries the leader's build (FLP event 199): an older or equal one loads; states from a newer
+// friend of the same year are relabelled (restamp_preset). A newer project is refused, except a newer
+// patch of the same release, relabelled and tried anyway (project_fit): the owner chose that over refusing.
 #define EV_FL_VERSION 199
 
 // a.b.c.d compared numerically: <0, 0, >0
@@ -8601,16 +8601,15 @@ static int same_release(const char *x, const char *y) {
     return sscanf_s(x, "%d.%d", &a, &b) == 2 && sscanf_s(y, "%d.%d", &c, &d) == 2 && a == c && b == d;
 }
 
-// Can this FL load a project saved by "theirs"? The same release line (25.2) and not a newer patch, or
-// FL 2024's in FL 2025 (FL opens older years' projects). Never a newer one: FL can crash loading it.
-// So a mixed session needs the host on the older build.
+// Can this FL load a project saved by "theirs"? FL 2024's or 2025's, not newer than us (FL opens older
+// projects). Never a newer one: FL can crash loading it. So a mixed session needs the host on the older build.
 static int build_can_load(const char *theirs, const char *mine) {
-    if (!strncmp(theirs, "24.", 3) && !strncmp(mine, "25.", 3)) return 1;
-    return same_release(theirs, mine) && ver_cmp(theirs, mine) <= 0;
+    return (!strncmp(theirs, "24.", 3) || !strncmp(theirs, "25.", 3)) && ver_cmp(theirs, mine) <= 0;
 }
 
-// A preset from a friend on a later patch of our release (25.2.x) carries their build, and FL then asks
+// A preset from a friend on a later build of our year (25.x) carries their build, and FL then asks
 // "created using a more recent version" at every load. Put our stamp on it, in place.
+// shortcut: assumes 25.x releases share the preset format; 2025 and 2024 don't (preset_for_2024).
 typedef struct { const char *mine; int newer; } Stamp;
 static int restamp_cb(void *ctx, int id, const unsigned char *p, size_t n, size_t at, size_t end) {
     Stamp *s = (Stamp *)ctx;
@@ -8619,7 +8618,7 @@ static int restamp_cb(void *ctx, int id, const unsigned char *p, size_t n, size_
     if (id == 199 && n == strlen(s->mine) + 1 && n <= sizeof(theirs)) {      // the version text
         memcpy(theirs, p, n);
         theirs[n - 1] = 0;
-        if (same_release(s->mine, theirs) && build_can_load(s->mine, theirs) && !build_can_load(theirs, s->mine)) {
+        if (!strncmp(theirs, s->mine, 3) && ver_cmp(theirs, s->mine) > 0) {     // same year, newer
             memcpy((unsigned char *)p, s->mine, n);
             s->newer = 1;
         }

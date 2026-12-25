@@ -3,8 +3,8 @@
 Based on [flim](https://github.com/fckwader/flim) by fckwader.
 
 A changed copy of flim v.26.10.30. **flim itself has no license**: its code remains fckwader's.
-Changed: every FL build from 25.1.0 to 25.2.5 and 24.2.0 to 24.2.2 (FL 2024 may host FL 2025 friends) added (mixed 25.2 builds
-allowed; a newer host's project is relabelled for the older member), name, colours, icon, splash, data folders, a start screen with one-click Host and Join,
+Changed: every FL build from 25.1.0 to 25.2.5 and 24.2.0 to 24.2.2 (FL 2024 may host FL 2025 friends) added (mixed 2025 builds
+allowed with the older one hosting; a newer 25.2 patch host's project is relabelled for the older member), name, colours, icon, splash, data folders, a start screen with one-click Host and Join,
 toolbar buttons that fit at high display scaling. Protocol names on the wire are flim's.
 
 Reports: crash logs, and the engine file of an FL build the app doesn't support, are sent only after a yes at the

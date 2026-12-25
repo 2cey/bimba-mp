@@ -47,7 +47,7 @@ No port forwarding and no server to run: the PCs connect directly, encrypted, or
 | FL Studio | Builds | Plays with |
 |---|---|---|
 | 2024 | 24.2.0 to 24.2.2 | 2025 (the 2024 person hosts) |
-| 2025 | 25.1.0 to 25.2.5 | 2025 and 2024 |
+| 2025 | 25.1.0 to 25.2.5 | 2025 and 2024 (the older FL hosts) |
 | 2026 | 26.1.0 to 26.2.3 | 2026, and joining a 2025 / 2024 host (experimental) |
 
 Not every build has been tried live. Third-party plugins must be installed on both PCs.

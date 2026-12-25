@@ -75,8 +75,8 @@ FL Studio 2025 (every build from 25.1.0 to 25.2.5) and FL Studio 2024 (24.2.0 to
 New and not yet tried in a running FL: 25.1.0 to 25.1.5, 25.2.0 to 25.2.2, 24.2.0 and 24.2.1.
 Mixing 2024 and 2025: the FL 2024 person has to host. Third-party VSTs must be
 installed on both PCs.
-Different 25.2 builds can play together. Best if the OLDER one hosts: if the newer one
-hosts, the older FL tries their project anyway and may fail to open it.
+Different 2025 builds can play together: let the OLDER one host. 25.1 hosting 25.2 is new and
+not yet tried live. A 25.1 cannot join a 25.2 host.
 FL Studio 2026 runs from the fl26 folder. It can also join a friend who hosts with FL 2025 or 2024
 (experimental: effect slots 11 to 25 and new arrangements don't sync). FL 26.1.0 to 26.2.3 sync;
 a newer one may not (the app says why and leaves FL alone).

@@ -11,7 +11,8 @@ int main(int argc, char **argv) {
     int ok = build_can_load("25.2.3.5171", "25.2.4.5242")     // older host, newer member
           && build_can_load("25.2.4.5242", "25.2.4.5242")
           && !build_can_load("25.2.4.5242", "25.2.3.5171")    // newer project into older FL: never
-          && !build_can_load("25.1.6.4997", "25.2.3.5171")    // another release line
+          && build_can_load("25.1.4.4951", "25.2.4.5242")     // 25.1 hosting a 25.2 friend
+          && !build_can_load("25.2.4.5242", "25.1.4.4951")    // never the other way
           && !build_can_load("26.2.3.5893", "25.2.4.5242")
           && !build_can_load("?", "25.2.4.5242")
           && build_can_load("24.2.2.4597", "25.2.3.5171")     // FL 2024 hosting a 2025 friend
@@ -28,11 +29,15 @@ int main(int argc, char **argv) {
         memcpy(g, f, at);
         restamp_preset(g, at, "25.2.5.6000"); ok = ok && !memcmp(f, g, at);
         restamp_preset(g, at, "26.2.3.5893"); ok = ok && !memcmp(f, g, at);
+        restamp_preset(g, at, "24.2.2.4597"); ok = ok && !memcmp(f, g, at);    // 2024: preset_for_2024's job
+        restamp_preset(g, at, "25.1.4.4951");                                  // a 25.1 host, a 25.2 friend
+        ok = ok && !strcmp((char *)g + sizeof(head) - 1, "25.1.4.4951");
+        memcpy(g, f, at);
         restamp_preset(g, at, "25.2.3.5171");
         memcpy(&got, g + at - 4, 4);
         ok = ok && !strcmp((char *)g + sizeof(head) - 1, "25.2.3.5171") && got == 5171;
     }
-    // the host's project: a newer patch is relabelled and loads; another release never does
+    // the host's project: a newer patch is relabelled and loads; a newer release never does
     {
         static const unsigned char head[] = "FLhd\6\0\0\0\0\0\0\0\0\0FLdt\x13\0\0\0\xC7\x0C";
         unsigned char f[64];
@@ -46,6 +51,12 @@ int main(int argc, char **argv) {
         ok = ok && project_fit(f, at, theirs, mine) && !strcmp((char *)f + sizeof(head) - 1, "25.2.3.5171");
         memcpy(f + sizeof(head) - 1, "26.2.3.5893", 12);
         ok = ok && !project_fit(f, at, theirs, mine) && !strcmp((char *)f + sizeof(head) - 1, "26.2.3.5893");
+        g_fl.build = L"25.1.4.4951";
+        memcpy(f + sizeof(head) - 1, "25.2.4.5242", 12);
+        ok = ok && !project_fit(f, at, theirs, mine) && !strcmp((char *)f + sizeof(head) - 1, "25.2.4.5242");
+        g_fl.build = L"25.2.4.5242";
+        memcpy(f + sizeof(head) - 1, "25.1.4.4951", 12);
+        ok = ok && project_fit(f, at, theirs, mine) && !strcmp((char *)f + sizeof(head) - 1, "25.1.4.4951");
     }
     // a 2025 preset for a FL 2024 host: events 54 and 172 go, the stamp and chunk length follow
     {
