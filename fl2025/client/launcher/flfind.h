@@ -36,9 +36,9 @@ static int fl_ver_cmp(const WORD a[4], const WORD b[4]) {
     return 0;
 }
 
-// 2025: the builds the engine has a table for. 2026 (the fl26\ build): 26.1.7.5653 (Image-Line's 26.1.7 download) up, tested to 26.2.3.5893.
+// 2025: the builds the engine has a table for. 2026 (the fl26\ build): 26.1.0.5530 up, tested to 26.2.3.5893.
 static int fl_support(const WORD v[4], const wchar_t *ver) {
-    static const WORD oldest26[4] = { 26, 1, 7, 5653 }, tested26[4] = { 26, 2, 3, 5893 };
+    static const WORD oldest26[4] = { 26, 1, 0, 5530 }, tested26[4] = { 26, 2, 3, 5893 };
     int i;
     if (FLIM_FL_ENGINE_YEAR(v[0])) {
         for (i = 0; i < (int)(sizeof(FLIM_FL_BUILDS) / sizeof(FLIM_FL_BUILDS[0])); i++)

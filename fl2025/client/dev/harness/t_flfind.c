@@ -6,15 +6,15 @@
 
 int main(void) {
     static FlInstall l[FL_MAX_FOUND];
-    static const WORD a[4] = { 25, 2, 4, 5242 }, b[4] = { 25, 0, 0, 1 }, c[4] = { 26, 2, 4, 1 }, d[4] = { 26, 1, 0, 1 };
+    static const WORD a[4] = { 25, 2, 4, 5242 }, b[4] = { 25, 0, 0, 1 }, c[4] = { 26, 2, 4, 1 }, d[4] = { 26, 0, 9, 1 };
     FlInstall s[3];
     int i, n = fl_find(l, L"C:\\no such folder"), ok;
     for (i = 0; i < n; i++) wprintf(L"  %s  %s  support %d\n", l[i].ver, l[i].dir, l[i].support);
     ok = fl_support(a, L"25.2.4.5242") == FL_WORKS && fl_support(b, L"25.0.0.1") == FL_UNSUPPORTED
-      && fl_support(c, L"26.2.4.1") == FL_UNTESTED && fl_support(d, L"26.1.0.1") == FL_UNSUPPORTED;
-    {   // the 26.1.7 build Image-Line ships is one below the one the signatures were made on
-        static const WORD e[4] = { 26, 1, 7, 5653 }, f[4] = { 26, 1, 6, 5639 };
-        ok = ok && fl_support(e, L"26.1.7.5653") == FL_WORKS && fl_support(f, L"26.1.6.5639") == FL_UNSUPPORTED;
+      && fl_support(c, L"26.2.4.1") == FL_UNTESTED && fl_support(d, L"26.0.9.1") == FL_UNSUPPORTED;
+    {   // the oldest 2026 build that works, and the 26.1.7 Image-Line ships
+        static const WORD e[4] = { 26, 1, 7, 5653 }, f[4] = { 26, 1, 0, 5530 };
+        ok = ok && fl_support(e, L"26.1.7.5653") == FL_WORKS && fl_support(f, L"26.1.0.5530") == FL_WORKS;
     }
     ZeroMemory(s, sizeof(s));
     s[0].v[0] = 26; s[0].support = FL_UNTESTED; s[1].v[0] = 26; s[1].support = FL_WORKS; s[2].v[0] = 25; s[2].support = FL_WORKS;

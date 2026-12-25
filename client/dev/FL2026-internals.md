@@ -1500,9 +1500,10 @@ Pairing all functions of 26.2.2 and 26.2.3 by shape: fields up to 0x100 stayed, 
 engine reads none), 0x130 and up by +0x10. Mixer, pattern, playlist, form and note offsets did not move, and all 89
 addresses are the pairs of 26.2.2's. Checked statically only: not run inside FL.
 
-**26.1.x:** 26.1.7.5653 (Image-Line's download) is 5654's code 0x40 bytes lower: supported. 26.1.0 to 26.1.6 are not:
-PATREFRESH is missing on all of them (PATLENSET up to 26.1.3, KEYNAME / KEYDEL on 26.1.0), the channel object is 4
-bytes shorter somewhere below 0x6c4, and up to 26.1.3 the busy object and two other fields sit elsewhere.
+**26.1.x:** 26.1.0.5530 to 26.1.7.5653 are on (checked 2026-12-25 on Image-Line's installers, statically: nothing
+was run). `fl_addrs_alt.h` finds PATREFRESH, PATLENSET, KEYNAME and KEYDEL on the older ones, and every code address
+agrees with a function-by-function pairing against 26.1.7. The only offsets the engine reads that differ are the main
+form's (`FORM_BUSY`, `FORM_NOPROGRESS`): -0x28 on 26.1.0 and 26.1.1, -0x18 on 26.1.2 and 26.1.3 (`fl_layout`).
 
 `dev/installer_check.py` answers "does this installer's FL resolve?" without installing it.
 

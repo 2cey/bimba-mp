@@ -13862,7 +13862,11 @@ static const struct { int fa, off, nx; const char *pat; } FL_ALT[] = {
 
 // Layouts by FL version (FL2026-internals.md "FL 26.2" and "26.2 point builds").
 static void fl_layout(const WORD v[4]) {
-    if (v[0] < 26 || (v[0] == 26 && v[1] < 2)) return;                        // 26.1: g_lay's defaults
+    if (v[0] < 26) return;
+    if (v[0] == 26 && v[1] < 2) {                                             // 26.1.4 to .7: g_lay's defaults
+        if (v[1] == 1 && v[2] < 4) g_lay.form = v[2] < 2 ? -0x28 : -0x18;     // older: a smaller main form
+        return;
+    }
     g_lay.mixStride = 0x1578; g_lay.mix = 8; g_lay.ch = 8; g_lay.form = 0x18; g_lay.nfx = 25;
     if (v[0] == 26 && v[1] == 2 && v[2] == 0) g_lay.mixStride = 0x1574;       // 26.2.0: the track record is 4 shorter
     if (v[0] > 26 || v[1] > 2 || v[2] >= 2) g_lay.form = 0x20;                // 26.2.2: the main form grew by 8
