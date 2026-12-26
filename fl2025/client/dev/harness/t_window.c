@@ -2,7 +2,8 @@
 // To look at the windows (nothing real is started):
 //   t_window.exe <seconds>              the session window as a host, with a made-up session
 //   t_window.exe <seconds> alone|wait|gone   nobody there / FL still starting / connection lost
-//   t_window.exe <seconds> start [n] [v] the start screen with n friends (v: VER_* for the version button); prints the pick
+//   t_window.exe <seconds> start [n] [v] [x] the start screen with n friends (v: VER_* for the version button,
+//                                       x: with the experimental switch); prints the pick
 //   t_window.exe 0 update <app folder\\>  checks and installs from that packaged copy\'s cloud.js; prints the states
 //   t_window.exe 0 settings             the settings window (close it yourself); nothing is saved
 #include <winsock2.h>
@@ -103,9 +104,10 @@ static DWORD WINAPI engine(LPVOID p) {
 
 static int fake_check(wchar_t *d, wchar_t *line, int cap) { (void)d; wcscpy_s(line, cap, L"FL Studio 25.2.4.5242"); return 1; }
 static int fake_clean(const wchar_t *raw, wchar_t *name, int cap) { wcsncpy_s(name, cap, raw, _TRUNCATE); return name[0] != 0; }
-static void fake_save(const wchar_t *d, const wchar_t *name, int discord, int autojoin) { printf("save %ls|%ls|%d|%d\n", d, name, discord, autojoin); }
+static void fake_save(const wchar_t *d, const wchar_t *name, int discord, int autojoin, int experimental) { printf("save %ls|%ls|%d|%d|%d\n", d, name, discord, autojoin, experimental); }
 
 static void fake_update(void) {}
+static void fake_channel(int on) { printf("experimental %d\n", on); }
 
 static DWORD WINAPI stop_later(LPVOID e) { Sleep((DWORD)g_secs * 1000); SetEvent((HANDLE)e); return 0; }
 
@@ -140,6 +142,7 @@ int wmain(int argc, wchar_t **argv) {
         static FlInstall fl[2] = { { L"", L"25.2.4.5242", { 25, 2, 4, 5242 }, FL_WORKS }, { L"", L"26.2.2.5885", { 26, 2, 2, 5885 }, FL_WORKS } };
         int sel = 0, n = argc > 3 ? min(_wtoi(argv[3]), FRIEND_MAX) : 2;
         if (argc > 4) { wcscpy_s(g_ver.label, 32, L"v26.12.24"); g_ver.state = _wtoi(argv[4]); g_ver.update = fake_update; }
+        if (argc > 5) { g_ver.channel = fake_channel; g_ver.experimental = 1; }
         int got = pick_dialog(n > 2 ? L"nova" : NULL, fl, n ? 2 : 1, L"rio", &sel, f, n, 1);
         printf("picked %d, FL %d\n", got, sel);
     } else if (argc > 3 && !wcscmp(g_mode, L"update")) {
@@ -150,7 +153,7 @@ int wmain(int argc, wchar_t **argv) {
         version_install(NULL);
         printf("install %ld\n", g_ver.state);
     } else if (argc > 2 && !wcscmp(g_mode, L"settings")) {
-        static UiSetup u = { L"C:\\Program Files\\Image-Line\\FL Studio 2025", L"rio", 1, 0, { L"nova", L"kai" }, 2 };
+        static UiSetup u = { L"C:\\Program Files\\Image-Line\\FL Studio 2025", L"rio", 1, 0, 0, { L"nova", L"kai" }, 2 };
         u.check = fake_check; u.clean = fake_clean; u.save = fake_save;
         printf("settings %d\n", ui_setup(&u));
     } else if (argc > 2 && !wcscmp(g_mode, L"recap")) {      // the card after a session, with made-up numbers

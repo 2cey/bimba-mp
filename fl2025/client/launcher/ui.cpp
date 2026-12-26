@@ -401,6 +401,14 @@ protected:
     void place(int id, R r, bool on = true) { Btn &x = b(id); x.r = r; x.on = on; x.shown = true; }
     Btn *under(P p) { for (auto &x : btn) if (x.shown && x.on && inside(x.r, p)) return &x; return NULL; }
     void focus_ring(const Btn &x, float rad) { if (keys && focus == x.id && x.on) edge(inset(x.r, -3), rad + 3, 0xffffff, .95f, 2); }
+    void toggle(int id, bool on) {
+        Btn &d = b(id);
+        float mid = (d.r.top + d.r.bottom) / 2;
+        fill(d.r, 15, on ? mix(PURPLE, 0xffffff, .1f * d.hov) : mix(0x2a1c46, PURPLE, .25f * d.hov));
+        edge(d.r, 15, mix(0x47326a, PURPLE, on ? 1.f : d.hov));
+        fill(box(on ? d.r.right - 27 : d.r.left + 3, mid - 12, 24, 24), 12, 0xffffff);
+        focus_ring(d, 15);
+    }
 
     enum { B_MIN = 9001, B_CLOSE };
     void title_bar(const wchar_t *what) {
@@ -741,7 +749,7 @@ private:
 
 class Start : public Win {
 public:
-    enum { B_VER = 150, FL_ID = 200, PAD = 24, LEFTW = 316, FOOT = 30 };
+    enum { B_VER = 150, B_CHANNEL, B_GUIDE, FL_ID = 200, PAD = 24, LEFTW = 316, FOOT = 30, EXPH = 108 };
     UiVersion *ver = NULL;
     std::vector<UiChoice> all;
     std::vector<std::wstring> fl;
@@ -771,7 +779,8 @@ public:
         return y + (side ? (before ? 62 : 58) * grow + 10 : 0) - 10;
     }
     float foot() { return ver ? (float)FOOT : 0; }
-    float height(float w) { return std::max(arrange(w, 1, NULL) + PAD + foot(), 56 + 420 + (fl.size() > 1 ? 30.f + 36 * fl.size() : 0.f)); }
+    float channel_h() { return ver && ver->channel ? (float)EXPH : 0; }     // the experimental switch, under the FL list
+    float height(float w) { return std::max(arrange(w, 1, NULL) + PAD + foot(), 56 + 420 + (fl.size() > 1 ? 30.f + 36 * fl.size() : 0.f) + channel_h()); }
 
     void layout() {
         std::vector<R> r;
@@ -780,13 +789,19 @@ public:
         // the preset is highlighted and Enter runs it
         for (size_t i = 0; i < all.size(); i++) place(100 + all[i].id, r[i]);
         for (size_t i = 0; i < fl.size() && fl.size() > 1; i++)
-            place(FL_ID + (int)i, box(PAD, H - PAD - 36 * (float)(fl.size() - i) + 4, LEFTW, 32));
+            place(FL_ID + (int)i, box(PAD, H - PAD - channel_h() - 36 * (float)(fl.size() - i) + 4, LEFTW, 32));
+        if (channel_h()) {
+            place(B_CHANNEL, box(PAD + LEFTW - 62, H - PAD - EXPH + 4, 62, 30));
+            place(B_GUIDE, box(PAD, H - PAD - 20, 200, 20));
+        }
     }
 
     void act(int id) {
         LONG v = ver ? ver->state : VER_UNKNOWN;
         if (closing >= 0 || v == VER_UPDATING) return;                      // not while files are being replaced
         if (id >= FL_ID) sel = id - FL_ID;
+        else if (id == B_CHANNEL) { ver->experimental = !ver->experimental; ver->channel(ver->experimental); }
+        else if (id == B_GUIDE) ShellExecuteW(h, L"open", EXPERIMENTAL_GUIDE, NULL, NULL, SW_SHOWNORMAL);
         else if (id == B_VER) {
             if (v != VER_OLD && v != VER_VERY_OLD && v != VER_FAILED) return;
             InterlockedExchange(&ver->state, VER_UPDATING);
@@ -905,6 +920,18 @@ public:
                 focus_ring(x, 10);
             }
         }
+        if (channel_h()) {
+            float y = H - PAD - EXPH;
+            IDWriteTextFormat *tiny = fmt(BODY, 12, 400, LEFT);
+            text(L"EXPERIMENTAL BUILDS", fmt(HEAD, 11, 600, LEFT), box(PAD + 4, y + 10, 200, 18), ver->experimental ? AMBER : FAINT);
+            toggle(B_CHANNEL, ver->experimental != 0);
+            text(L"+  New features and crash fixes first", tiny, box(PAD + 4, y + 36, LEFTW, 18), GREEN);
+            text(L"\u2212  Less tested than the normal builds", tiny, box(PAD + 4, y + 53, LEFTW, 18), DIM);
+            text(L"\u2212  Defender may delete it: needs an exclusion", tiny, box(PAD + 4, y + 70, LEFTW, 18), DIM);
+            Btn &g = b(B_GUIDE);
+            text(L"How to set it up, and the risk  \u203a", fmt(BODY, 12, 700, LEFT), box(PAD + 4, g.r.top, 220, 20), mix(LILAC, 0xffffff, g.hov));
+            focus_ring(g, 6);
+        }
         bool headed = false;
         for (size_t i = 0; i < all.size(); i++) {
             if (all[i].id >= PICK_FRIEND && !headed) {
@@ -950,13 +977,13 @@ extern "C" int ui_start(const UiChoice *choice, int n, int preset, const wchar_t
 // Text is typed into real EDIT controls set into the drawn fields, so selection, paste, IME and screen readers work.
 class Setup : public Win {
 public:
-    enum { F_DIR = 301, F_NAME, B_BROWSE, B_INVITE, B_CANCEL, B_SAVE, B_DISCORD, B_OPEN, F_FRIEND /* + its index */, PAD = 28, WIDE = 620, TALL = 660 };
+    enum { F_DIR = 301, F_NAME, B_BROWSE, B_INVITE, B_CANCEL, B_SAVE, B_DISCORD, B_OPEN, B_EXP, F_FRIEND /* + its index */, PAD = 28, WIDE = 620, TALL = 690 };
     UiSetup *s = NULL;
     HWND dir = NULL, nm = NULL;
     HFONT font = NULL;
     HBRUSH back = CreateSolidBrush(RGB(0x1c, 0x12, 0x30));
     float fontScale = 0;
-    bool found = false, saved = false, armed = false /* new invite */;
+    bool found = false, saved = false, armed = false /* new invite */, expArmed = false /* experimental builds */;
     wchar_t info[320] = L"";
     std::wstring note;                      // the line above the buttons
     UINT noteColor = DIM;
@@ -977,7 +1004,7 @@ public:
         found = s->check(d, info, 320) != 0;
     }
     void say(const std::wstring &t, UINT c) { note = t; noteColor = c; }
-    void disarm() { armed = false; note.clear(); }
+    void disarm() { armed = expArmed = false; note.clear(); }
 
     static LRESULT CALLBACK edit_proc(HWND e, UINT m, WPARAM wp, LPARAM lp) {
         Setup *w = (Setup *)GetWindowLongPtrW(GetParent(e), GWLP_USERDATA);
@@ -1052,7 +1079,8 @@ public:
             place(F_FRIEND + i, box(x + w - 36, y + 6, 30, 30));
         }
         place(B_DISCORD, box(W - PAD - 62, 450, 62, 30));
-        place(B_OPEN, box(W - PAD - 62, 502, 62, 30));
+        place(B_OPEN, box(W - PAD - 62, 496, 62, 30));
+        place(B_EXP, box(W - PAD - 62, 542, 62, 30));
         place(B_INVITE, box(PAD, H - PAD - 44, 138, 44));
         place(B_CANCEL, box(W - PAD - 262, H - PAD - 44, 110, 44));
         place(B_SAVE, box(W - PAD - 142, H - PAD - 44, 142, 44));
@@ -1064,9 +1092,15 @@ public:
     void act(int id) {
         if (id == F_DIR || id == F_NAME) { focus = id; focused(); return; }
         if (id != B_INVITE) armed = false;
+        if (id != B_EXP && expArmed) { expArmed = false; note.clear(); }
         if (id == B_CANCEL) close();
         else if (id == B_DISCORD) { s->discord = !s->discord; note.clear(); }
         else if (id == B_OPEN) { s->autojoin = !s->autojoin; note.clear(); }
+        else if (id == B_EXP) {
+            if (s->experimental) { s->experimental = 0; note.clear(); }
+            else if (!expArmed) { expArmed = true; say(L"Antivirus may flag these builds, and you would have to add a Defender exclusion. Press again to turn on; Save opens the guide.", AMBER); }
+            else { expArmed = false; s->experimental = 1; note.clear(); }
+        }
         else if (id == B_BROWSE) {
             wchar_t d[520];
             if (s->browse(h, d, 520)) SetWindowTextW(dir, d);
@@ -1084,7 +1118,7 @@ public:
             wcsncpy_s(d, 520, typed(dir).c_str(), _TRUNCATE);
             if (!s->check(d, info, 320)) { say(info, RED); focus = F_DIR; focused(); return; }
             if (!s->clean(typed(nm).c_str(), name, 128)) { say(L"Enter a username with at least one letter or digit.", RED); focus = F_NAME; focused(); return; }
-            s->save(d, name, s->discord, s->autojoin);
+            s->save(d, name, s->discord, s->autojoin, s->experimental);
             saved = done = true;
         }
     }
@@ -1108,15 +1142,6 @@ public:
         if (on) glow((r.left + r.right) / 2, r.bottom, (r.right - r.left) * .45f, PURPLE, .2f);
         fill(r, 11, 0x1c1230);
         edge(r, 11, on ? PURPLE : mix(0x47326a, PURPLE, e ? b(id).hov : 0), on ? 1.f : .9f, on ? 1.6f : 1);
-    }
-
-    void toggle(int id, bool on) {
-        Btn &d = b(id);
-        float mid = (d.r.top + d.r.bottom) / 2;
-        fill(d.r, 15, on ? mix(PURPLE, 0xffffff, .1f * d.hov) : mix(0x2a1c46, PURPLE, .25f * d.hov));
-        edge(d.r, 15, mix(0x47326a, PURPLE, on ? 1.f : d.hov));
-        fill(box(on ? d.r.right - 27 : d.r.left + 3, mid - 12, 24, 24), 12, 0xffffff);
-        focus_ring(d, 15);
     }
 
     void paint(float dt) {
@@ -1161,10 +1186,13 @@ public:
         text(L"DISCORD STATUS", label, box(PAD + 4, 448, 300, 18), FAINT);
         text(L"Shows your project, tempo and who you're with.", tiny, box(PAD + 4, 466, 420, 18), DIM);
         toggle(B_DISCORD, s->discord != 0);
-        text(L"LET FRIENDS IN WITHOUT ASKING", label, box(PAD + 4, 500, 300, 18), FAINT);
+        text(L"LET FRIENDS IN WITHOUT ASKING", label, box(PAD + 4, 494, 300, 18), FAINT);
         text(s->autojoin ? L"Anyone with your invite joins straight away." : L"You get a popup when someone wants to join.",
-             tiny, box(PAD + 4, 518, 420, 18), DIM);
+             tiny, box(PAD + 4, 512, 420, 18), DIM);
         toggle(B_OPEN, s->autojoin != 0);
+        text(L"EXPERIMENTAL BUILDS", label, box(PAD + 4, 540, 300, 18), FAINT);
+        text(L"Newest changes first. Antivirus may flag them.", tiny, box(PAD + 4, 558, 420, 18), DIM);
+        toggle(B_EXP, s->experimental != 0);
 
         text(note, fmt(BODY, 13, 400, LEFT, true), box(PAD + 4, H - PAD - 90, W - PAD * 2 - 8, 40), noteColor);
         pill(B_INVITE, armed ? L"Yes, replace it" : L"New invite", false);

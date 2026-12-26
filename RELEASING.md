@@ -14,6 +14,10 @@ the `out` folders without a reason, and don't change compiler settings without s
 If Microsoft flags a file, report it at <https://www.microsoft.com/en-us/wdsi/filesubmission> ("Software developer")
 and publish that same build once it is cleared.
 
+**Experimental channel** (the app's *Experimental builds* setting): `py -3.12 release.py --experimental --publish`.
+It publishes flagged files too, to the pre-release tagged `experimental`, never as latest; the notes list what
+Microsoft flagged. Publish a normal release first, so people have the setting. See [EXPERIMENTAL.md](EXPERIMENTAL.md).
+
 **Pull requests** go to 2cey/bimba-mp, but each release replaces its source with this repository's. Bring a merged
 one here first (`git apply` of its `.diff`); `release.py` stops if you haven't. Read the code before building it on
 this PC: it runs next to `update-signing.key` and ships to everyone.
@@ -22,7 +26,8 @@ this PC: it runs next to `update-signing.key` and ships to everyone.
 updated.
 
 **Crash reports from the public build** need the relay deployed once: see `fl2025/report-relay/worker.mjs`.
-Without `fl2025/report-url.txt` the public build sends nothing.
+Without `fl2025/report-url.txt` the public build sends nothing. Reports are kept 30 days; `py -3.12 fl2025\reports.py`
+downloads the new ones to `Documents\bimba-logs\reports`.
 
 **Code signing** (no Windows warnings): [SignPath Foundation](https://signpath.org/terms) signs open source for free,
 but needs an OSI license on every part, which flim's code does not have yet.

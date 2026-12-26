@@ -7,6 +7,12 @@ import hashlib, json, os, sys, time, urllib.error, urllib.request, uuid
 
 KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fl2025', 'vt-api.key')
 API = 'https://www.virustotal.com/api/v3'
+# SHA-256 -> submission id of files a Microsoft analyst cleared ("the detection has been removed"). VirusTotal
+# goes on showing its older verdict for them, so for exactly these bytes Microsoft's answer counts instead.
+CLEARED = {
+    'e17f20ec3196c22cbf1937d74b3a37d274b87acd09d8e875af92d346771418e4': '357486ef-2b47-4f1e-9789-04d41e599bf3',
+    '039a7a09e913de3c7d117359d37121e1e6fe4f556041b81ea28c71f06f80edaf': '4b031244-e6b5-4462-8ef2-a570cb475368',
+}
 
 def verdict(results):
     """Why a file with these engine results may not be released ([] = it may). Only Microsoft counts (the
@@ -47,7 +53,8 @@ def scan(key, path, data):
     sys.exit('STOPPED: VirusTotal did not finish %s' % path)
 
 
-def check(paths):
+def check(paths, report=False):
+    """Stops the program if a file is flagged. report: hand the flagged ones back instead (experimental builds)."""
     if not os.path.exists(KEY):
         sys.exit('STOPPED: no VirusTotal API key in %s, so nothing can be scanned or published.' % KEY)
     with open(KEY, encoding='utf-8-sig') as f:
@@ -56,14 +63,17 @@ def check(paths):
     for path in paths:
         with open(path, 'rb') as f:
             data = f.read()
-        bad = verdict(scan(key, path, data))
-        print('%s %s  https://www.virustotal.com/gui/file/%s'
-              % ('FAIL' if bad else 'pass', os.path.basename(path), hashlib.sha256(data).hexdigest()), flush=True)
+        sha = hashlib.sha256(data).hexdigest()
+        bad = [] if sha in CLEARED else verdict(scan(key, path, data))
+        print('%s %s  https://www.virustotal.com/gui/file/%s%s'
+              % ('FAIL' if bad else 'pass', os.path.basename(path), sha,
+                 '  (cleared by Microsoft, submission %s)' % CLEARED[sha] if sha in CLEARED else ''), flush=True)
         for line in bad:
             print('     ' + line)
         failed += [path] if bad else []
-    if failed:
+    if failed and not report:
         sys.exit('STOPPED: %d of %d files are flagged.' % (len(failed), len(paths)))
+    return failed
 
 
 def selftest():
@@ -83,6 +93,7 @@ def selftest():
         return {'id': 'a'} if url.endswith('/analyse') else {'attributes': {'status': 'completed', 'results': clean}}
     call = fake
     assert scan('k', 'x.exe', b'x') == clean and asked[1].endswith('/analyse')
+    assert all(len(h) == 64 and h == h.lower() for h in CLEARED)
     call = real
     print('OK')
 

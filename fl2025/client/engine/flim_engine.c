@@ -1583,7 +1583,7 @@ enum { T_PARAM, T_SNAP, T_LOAD, T_ADDCH, T_DELCH, T_STRUCT, T_FULL, T_ORDER, T_F
        T_NOTESNAP, T_NOTES, T_NOTESYNC, T_PROJLOAD, T_PROJDONE, T_PROJSNAP, T_MIXTRACKS, T_KEEPCOPY, T_SENDBACK, T_MOMENT,
        T_CLIPSNAP, T_CLIPS, T_UNITREVERT, T_HINT, T_METASNAP, T_META, T_PATOP, T_BACKUP, T_TAKEOVER };
 enum { U_CH, U_FX };
-enum { SNAP_BASELINE, SNAP_IF_DIFF, SNAP_FORCE, SNAP_ADD, SNAP_COLLECT };
+enum { SNAP_BASELINE, SNAP_IF_DIFF, SNAP_FORCE, SNAP_ADD, SNAP_COLLECT, SNAP_SWEEP };
 #define QCAP 16384
 typedef struct {
     int type;
@@ -1971,6 +1971,8 @@ typedef struct {
     DWORD absorbUntil;       // identity changes until then come from our own apply
     DWORD baselineAt;        // take a silent baseline at this tick
     DWORD baseAt;            // when the current hash baseline was taken
+    uint64_t seen;           // a change the sweep found and is holding for a second look (0 = none)
+    DWORD recheckAt;         // take that second look at this tick
 } Unit;
 
 #define BURST_PARAMS     8       // params of one unit changing in one poll tick = preset load
@@ -1989,6 +1991,7 @@ static void *g_chKnown[MAX_CH];
 static int   g_nChKnown = -1;
 static volatile LONG g_structGen = 0;     // bumped when channel indices shift
 static volatile DWORD g_lastInput = 0;    // last local mouse/keyboard input (main thread queue)
+static volatile HWND g_focusHwnd = NULL;   // last window that got a click / key (main thread sets it)
 static char  g_tmpDir[MAX_PATH];
 static char  g_fxDeletePreset[MAX_PATH];  // <FL>\Data\System\(delete) effect.fst: what FL's own Delete loads into a slot
 static volatile LONG g_tmpSeq = 0;
@@ -2180,6 +2183,18 @@ static void send_unit(const char *kind, int unit, int a, int b, const unsigned c
     logmsg("PLUG sent %s unit=%s %d/%d (%zu bytes)", kind, unit == U_CH ? "ch" : "fx", a, b, n);
 }
 
+static HWND form_hwnd(void *obj);
+
+// Some plugins save different bytes each time with nobody touching them (many Soundtoys, ElectraX, Hive), and
+// "someone is using FL" is not "someone is using this plugin". So a change the sweep finds in a plugin whose
+// window the user is not in has to look the same twice before it goes out: drift never does.
+static int sweep_may_send(Unit *u, uint64_t h, int inWindow) {
+    if (inWindow || u->seen == h) { u->seen = 0; return 1; }
+    if (!u->seen) u->recheckAt = GetTickCount() + SETTLE_ACT_MS;   // once: a drifting one waits for the sweep
+    u->seen = h;
+    return 0;
+}
+
 static void do_snap(const QItem *it) {
     Unit *u = unit_ptr(it->unit, it->a, it->b);
     size_t n = 0;
@@ -2195,6 +2210,7 @@ static void do_snap(const QItem *it) {
     int send = 0;
     char key[32];
     switch (it->mode) {
+    case SNAP_SWEEP:
     case SNAP_IF_DIFF:
         if (u->hash && h != u->hash) {
             plug_diff_log(it->unit, it->a, it->b, d, n);
@@ -2207,6 +2223,10 @@ static void do_snap(const QItem *it) {
     case SNAP_ADD:     send_unit("chan.add", it->unit, it->a, it->b, d, n, NULL); break;
     default: break;
     }
+    if (send && it->mode == SNAP_SWEEP) {
+        HWND form = form_hwnd(unit_obj(it->unit, it->a, it->b)), at = g_focusHwnd;
+        if (!sweep_may_send(u, h, form && (at == form || IsChild(form, at)))) { free(d); return; }   // baseline stays
+    }
     if (send) {
         if (!plug_lock_send(it->unit, it->a, it->b, key, sizeof(key))) {
             // someone else is editing this plugin: put back the state everyone agreed on
@@ -2218,6 +2238,7 @@ static void do_snap(const QItem *it) {
     }
     plug_agreed_set(it->unit, it->a, it->b, d, n);
     u->hash = h;
+    u->seen = 0;
     u->baseAt = now;
     free(d);
 }
@@ -4402,11 +4423,13 @@ static DWORD WINAPI attach_thread(LPVOID p) {
         buf[used] = 0;
     }
     CloseHandle(a.out);
-    for (s = buf, i = 0; i < 5 && (nl = strchr(s, '\n')) != NULL; i++, s = nl + 1) {
+    memset(g_attach, 0, sizeof(g_attach));
+    // 4 lines from an app without host takeover, 5 with: an update can leave the older app beside this engine
+    for (s = buf, i = 0; i < 5 && strncmp(s, "end\n", 4) && (nl = strchr(s, '\n')) != NULL; i++, s = nl + 1) {
         *nl = 0;
         strncpy_s(g_attach[i], sizeof(g_attach[i]), s, _TRUNCATE);
     }
-    if (i == 5 && !strncmp(s, "end", 3)) PostMessageW(g_netBar, WM_FLIM_ATTACHED, a.host, 0);
+    if (i >= 4 && !strncmp(s, "end", 3)) PostMessageW(g_netBar, WM_FLIM_ATTACHED, a.host, 0);
     else net_status(NET_OFF, "Not connected");                   // the app has said why
     SecureZeroMemory(buf, sizeof(buf));
     InterlockedExchange(&g_attaching, 0);
@@ -4428,6 +4451,7 @@ static void attach_start(int host) {
     wcscat_s(app, MAX_PATH, L"bimba-multiplayer.exe");
     swprintf_s(cmd, MAX_PATH + 64, L"\"%s\" --attach %lu %s", app, GetCurrentProcessId(), HOW[host]);
     if (host >= 2) SetEnvironmentVariableA("FLIM_SPARE_USE", g_gaveAway[0] ? g_gaveAway : g_spare);
+    if (host == 3) g_gaveAway[0] = 0;     // tried once: if the friends are gone, the next Host is our own session
     if (!CreatePipe(&rd, &wr, &sa, 0)) { InterlockedExchange(&g_attaching, 0); return; }
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     memset(&si, 0, sizeof(si));
@@ -6030,7 +6054,6 @@ static void do_hint(const QItem *it) {
 typedef struct { char id[64]; char where[200]; } PeerFocus;
 static PeerFocus g_focus[FOCUS_MAX];
 static int g_nfocus = 0;                   // guarded by g_netTextLock
-static volatile HWND g_focusHwnd = NULL;   // last window that got a click / key (main thread sets it)
 static volatile LONG g_focusResend = 0;    // someone joined: tell them where we are
 
 // Caption of the FL form h is in, without FL's icon glyphs (private-use characters).
@@ -7224,7 +7247,7 @@ static void drain_queue_mainthread(void) {
         }
 
         // before it runs: if FL freezes inside, this is the last line
-        logmsg("TASK type=%d unit=%d %d/%d id=0x%08x", it.type, it.unit, it.a, it.b, it.id);
+        if (it.type != T_PARAM) logmsg("TASK type=%d unit=%d %d/%d id=0x%08x", it.type, it.unit, it.a, it.b, it.id);
         if (it.type != T_PARAM) {
             DWORD t0 = GetTickCount();
             run_task(&it);
@@ -7260,7 +7283,7 @@ static LRESULT CALLBACK getMsgHook(int code, WPARAM wp, LPARAM lp) {
         const MSG *msg = (const MSG *)lp;
         // PM_REMOVE: a message only peeked at comes by again; bit 30: a held key repeats
         if (wp == PM_REMOVE && (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) && msg->wParam == 'B' &&
-            !(msg->lParam & (1 << 30)) && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0)
+            !(msg->lParam & (1 << 30)) && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0 && GetKeyState(VK_RMENU) >= 0)
             bar_set_off(!g_barOff);
         switch (msg->message) {
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_KEYDOWN:
@@ -7423,6 +7446,9 @@ static void schedule_units(DWORD now) {
             // tweaks only move the baseline (a full reload on the peer would glitch audio)
             enqueue_unit(T_SNAP, unit, a, b, u->burst ? SNAP_IF_DIFF : SNAP_BASELINE, NULL);
             u->lastAct = 0; u->burst = 0;
+        } else if (u->recheckAt && (LONG)(now - u->recheckAt) >= 0) {
+            u->recheckAt = 0;
+            enqueue_unit(T_SNAP, unit, a, b, SNAP_SWEEP, NULL);
         } else if (u->baselineAt && (LONG)(now - u->baselineAt) >= 0) {
             u->baselineAt = 0;
             enqueue_unit(T_SNAP, unit, a, b, SNAP_BASELINE, NULL);
@@ -7439,7 +7465,7 @@ static void schedule_units(DWORD now) {
             Unit *u = unit_ptr(unit, a, b);
             if (!u || (unit == U_FX && !u->inst)) continue;
             if (u->lastAct || u->identAt || u->addAt || u->baselineAt || now < u->suppressUntil) continue;
-            enqueue_unit(T_SNAP, unit, a, b, u->hash ? SNAP_IF_DIFF : SNAP_BASELINE, NULL);
+            enqueue_unit(T_SNAP, unit, a, b, u->hash ? SNAP_SWEEP : SNAP_BASELINE, NULL);
             break;
         }
     }

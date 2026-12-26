@@ -6,7 +6,8 @@ import hashlib, os, shutil, subprocess, sys, time, zipfile
 
 here = os.path.dirname(os.path.abspath(__file__))
 out = os.path.join(here, 'client', 'out')
-public = '--public' in sys.argv                      # what release.py uploads: no webhook, its own folder
+experimental = '--experimental' in sys.argv          # only taken by people who switched that on
+public = experimental or '--public' in sys.argv                      # what release.py uploads: no webhook, its own folder
 dest = os.path.join(out, 'public') if public else out
 live = os.path.join(dest, 'Bimba-Multiplayer')       # the folder to run
 app = os.path.join(dest, 'stage')                    # built here, then swapped into it
@@ -22,8 +23,9 @@ def put(src, *to):
     shutil.copy2(src, dst)
 
 
+# BIMBA_LAUNCHER: ship this already released app instead of the built one (an unchanged file stays unflagged)
 for f in ('bimba-multiplayer.exe', 'bimba_engine.dll'):
-    put(os.path.join(out, f), f)
+    put(f == 'bimba-multiplayer.exe' and os.environ.get('BIMBA_LAUNCHER') or os.path.join(out, f), f)
 # reports from other people's PCs (crash logs, unsupported FL builds): to the relay in report-url.txt, else
 # (private builds only) straight to the Discord webhook
 targets = ['report-url.txt'] + ([] if public else ['report-webhook.txt'])
@@ -97,7 +99,7 @@ for sub in ('server', 'fl26'):
     names += sorted(sub + '/' + f for f in os.listdir(d) if os.path.isfile(os.path.join(d, f))) if os.path.isdir(d) else []
 manifest = os.path.join(app, 'update.manifest')
 with open(manifest, 'wb') as f:
-    f.write(b'bimba-update 1\nversion %d\n' % int(time.time()))
+    f.write(b'bimba-update %d\nversion %d\n' % (2 if experimental else 1, int(time.time())))
     for n in names:
         with open(os.path.join(app, n), 'rb') as src:
             f.write(('%s %s\n' % (hashlib.sha256(src.read()).hexdigest(), n)).encode())

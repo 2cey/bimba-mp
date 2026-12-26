@@ -1,7 +1,7 @@
 // Auto-update from the host. package.py puts update.manifest + update.sig in the app folder and the host's
 // session server hands them out. Nothing is installed unless the key in update_key.h signed the manifest
 // and every file has the hash it lists. A manifest is:
-//   bimba-update 1
+//   bimba-update 1          (2: an experimental build, taken only with the setting on)
 //   version <number, newer is bigger>
 //   <sha256 hex> <path inside the app folder, forward slashes>
 #pragma once
@@ -31,8 +31,14 @@ static int upd_signed(const void *d, size_t n, const void *sig, size_t siglen) {
     return ok;
 }
 
+static int g_updExperimental;          // Settings > Experimental builds
+
+// Copies from before the setting read the "2" header as "nothing newer", so a host's can't reach them.
+static int upd_experimental(const char *m) { return !strncmp(m, "bimba-update 2\n", 15); }
+
 static unsigned long long upd_version(const char *m) {
-    return strncmp(m, "bimba-update 1\nversion ", 23) ? 0 : _strtoui64(m + 23, NULL, 10);
+    if (strncmp(m, "bimba-update ", 13) || (m[13] != '1' && m[13] != '2') || strncmp(m + 14, "\nversion ", 9)) return 0;
+    return _strtoui64(m + 23, NULL, 10);
 }
 
 // The version button's colour. 1: newest (green), 2: behind (yellow), 3: a week or more behind (red).
@@ -183,6 +189,7 @@ static int update_from(int port, const wchar_t *here, wchar_t *why, int whycap) 
     if ((local = upd_read(path, UPD_MAX_MANIFEST, &len)) == NULL) return 0;          // not a packaged copy
     if ((remote = upd_get(port, "update.manifest", UPD_MAX_MANIFEST, &mlen)) == NULL
         || upd_version(remote) <= upd_version(local)) goto done;                     // the host has nothing newer
+    if (upd_experimental(remote) && !g_updExperimental) goto done;
     result = -1;
     if ((sig = upd_get(port, "update.sig", 128, &slen)) == NULL || !upd_signed(remote, mlen, sig, slen)) {
         swprintf_s(why, whycap, L"The host offered an update that isn't signed by Bimba-Multiplayer's key. It was NOT installed.");

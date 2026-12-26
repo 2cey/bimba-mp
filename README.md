@@ -30,7 +30,7 @@ Some antivirus programs may flag it: see [why, and how to check it yourself](#an
 - **First time joining:** copy their invite, click *Add <name> and join*. They are saved as your friend.
 - **After that:** click *Join <name>* while they are hosting.
 - The host gets a popup for each new person. *Settings* can let friends in without asking.
-- **Host gone?** (versions after v26.12.25.2208) If their FL closes or crashes, the first friend takes over and the others follow. When the host is
+- **Host gone?** (not in a released version yet) If their FL closes or crashes, the first friend takes over and the others follow. When the host is
   back and hosts again, they join that friend. New, FL 2024 / 2025 only, not tried in a live FL yet.
 
 No port forwarding and no server to run: the PCs connect directly, encrypted, or through n0's relays when they can't.
@@ -72,12 +72,16 @@ A few smaller engines on VirusTotal flag some of these files. Their detection na
 Check it yourself instead of taking our word:
 
 - **Scans:** the release notes link to the VirusTotal result of every exe and dll. A release is published only if
-  Microsoft Defender's engine there passes all of them. Other engines may still flag some.
+  Microsoft Defender's engine there passes all of them, or Microsoft's analysts reviewed a flagged file and removed
+  the detection (the notes name it; VirusTotal may still show the older result). Other engines may still flag some.
 - **Your download:** `Get-FileHash Bimba-Multiplayer-Setup.exe` in PowerShell must give the SHA-256 in the release notes.
 - **Source:** it is all here, the injection is in [flim.c](fl2025/client/launcher/flim.c), and you can
   [build it yourself](#build-it-yourself).
 
 A scan is not a guarantee, and verdicts can change after a release.
+
+**[Experimental builds](EXPERIMENTAL.md)** (not in a released version yet) are the exception: off by default,
+published even when Defender flags them, and the guide explains the exclusion they need and what it costs you.
 
 ## Privacy
 

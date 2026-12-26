@@ -3,6 +3,7 @@ and a release that the app's version button and new users download from.
 
     client\\build.bat and fl2025\\client\\build.bat first, everything committed, then:
     py -3.12 release.py --source     pushes only the source, no release
+    py -3.12 release.py --experimental [--publish]   the opt-in channel: published even if flagged, never as latest
     py -3.12 release.py              dry run: builds and checks in fl2025/client/out/public, uploads nothing
     py -3.12 release.py --publish    scans every exe and dll on VirusTotal (vt_scan.py), and only if Microsoft passes all
                                      pushes and makes a pre-release, which nobody's version button sees yet
@@ -27,7 +28,7 @@ def secrets_of_this_pc():
     found = [run('git', 'config', scope, 'user.email').encode() for scope in ('--global', '--local')]
     home = os.path.basename(os.path.expanduser('~'))
     found += [('Users\\' + home).encode(), ('Users/' + home).encode()]
-    for name in ('report-webhook.txt', 'update-signing.key', 'update-cloud.key', 'vt-api.key'):
+    for name in ('report-webhook.txt', 'update-signing.key', 'update-cloud.key', 'vt-api.key', 'reports.key'):
         p = os.path.join(FL25, name)
         if os.path.exists(p):
             with open(p, 'rb') as f:
@@ -92,8 +93,10 @@ def push_source(message):
 if '--source' in sys.argv:                            # the source only: nothing is built or released
     push_source('Bimba-Multiplayer source ' + run('git', 'rev-parse', '--short', 'HEAD'))
     sys.exit('Source published.')
+experimental = '--experimental' in sys.argv
 if '--reuse' not in sys.argv:
-    subprocess.run([sys.executable, '-I', os.path.join(FL25, 'package.py'), '--public'], check=True, cwd=FL25)
+    subprocess.run([sys.executable, '-I', os.path.join(FL25, 'package.py'), '--experimental' if experimental else '--public'],
+                   check=True, cwd=FL25)
 app = os.path.join(OUT, 'Bimba-Multiplayer')
 
 assets = os.path.join(OUT, 'assets')
@@ -103,30 +106,69 @@ with open(os.path.join(app, 'update.manifest'), encoding='ascii') as f:
     lines = f.read().split('\n')
 for name in [l[65:] for l in lines[2:] if l] + ['update.manifest', 'update.sig']:
     shutil.copy2(os.path.join(app, name), os.path.join(assets, name.replace('/', '__')))
-shutil.copy2(os.path.join(OUT, 'Bimba-Multiplayer-Setup.exe'), assets)
+# a reused folder must be the kind being published: an experimental build must never become the latest release
+if experimental != (lines[0] == 'bimba-update 2'):
+    sys.exit('STOPPED: the built folder is %san experimental build.' % ('not ' if experimental else ''))
+if not experimental:                                  # no installer to download: experimental comes by update only
+    # BIMBA_SETUP: keep an already released installer as the download (it updates itself from the version button)
+    shutil.copy2(os.environ.get('BIMBA_SETUP') or os.path.join(OUT, 'Bimba-Multiplayer-Setup.exe'),
+                 os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'))
 tag = 'v' + time.strftime('%y.%m.%d.%H%M', time.localtime(int(lines[1].split()[1])))
 
 check(app, secrets)
 check(assets, secrets)
 files = sorted(os.path.join(assets, f) for f in os.listdir(assets))
 print('%s: %d release files, %.0f MB, no private data found' % (tag, len(files), sum(map(os.path.getsize, files)) / 1e6))
-with open(os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'), 'rb') as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-scan = 'https://www.virustotal.com/gui/file/' + digest
-print('VirusTotal:', scan)
+def scan_links(paths):
+    out = ''
+    for f in paths:
+        if f.endswith(('.exe', '.dll')):
+            with open(f, 'rb') as src:
+                out += '\n- [%s](https://www.virustotal.com/gui/file/%s)' % (os.path.basename(f), hashlib.sha256(src.read()).hexdigest())
+    return out
+
+
+if not experimental:
+    with open(os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'), 'rb') as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    print('VirusTotal: https://www.virustotal.com/gui/file/' + digest)
 if '--publish' not in sys.argv:
     sys.exit(0)
-vt_scan.check([f for f in files if f.endswith(('.exe', '.dll'))])    # nothing Microsoft flags goes public
+programs = [f for f in files if f.endswith(('.exe', '.dll'))]
+if experimental:
+    flagged = vt_scan.check(programs, report=True)
+    push_source('Bimba-Multiplayer source ' + run('git', 'rev-parse', '--short', 'HEAD'))
+    notes = ('**Experimental build %s.** Antivirus may flag it. Do not download these files by hand: read '
+             '[EXPERIMENTAL.md](https://github.com/%s/blob/main/EXPERIMENTAL.md) and turn it on in the app.\n\n'
+             'Flagged by Microsoft when published: %s\n\n**VirusTotal scans:**\n%s'
+             % (tag, REPO, ', '.join(os.path.basename(f) for f in flagged) or 'none', scan_links(files)))
+    if subprocess.run(['gh', 'release', 'view', 'experimental', '--repo', REPO], capture_output=True).returncode:
+        run('gh', 'release', 'create', 'experimental', *files, '--repo', REPO, '--title', 'Experimental builds',
+            '--prerelease', '--latest=false', '--notes', notes)
+    else:
+        run('gh', 'release', 'upload', 'experimental', *files, '--repo', REPO, '--clobber')
+        run('gh', 'release', 'edit', 'experimental', '--repo', REPO, '--notes', notes)
+    sys.exit('https://github.com/%s/releases/tag/experimental' % REPO)
+vt_scan.check(programs)                              # nothing Microsoft flags becomes a normal release
 
 push_source('Bimba-Multiplayer ' + tag)
 notes = ('New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: press the version button.\n\n'
          'The other files are what that button downloads.\n\nSHA-256 of the setup: `%s`' % digest)
+if os.environ.get('BIMBA_SETUP'):
+    notes += '\n\nSetup.exe is an earlier installer: after installing, press the version button to get this version.'
 if '--scanned' in sys.argv:                           # every program file, not only the setup: see README
     notes += '\n\n**VirusTotal scans** (Microsoft passed every file when published):\n'
-    for f in files:
-        if f.endswith(('.exe', '.dll')):
-            with open(f, 'rb') as src:
-                notes += '\n- [%s](https://www.virustotal.com/gui/file/%s)' % (os.path.basename(f), hashlib.sha256(src.read()).hexdigest())
+    cleared = []
+    for f in programs:
+        with open(f, 'rb') as src:
+            sha = hashlib.sha256(src.read()).hexdigest()
+        if sha in vt_scan.CLEARED:
+            cleared.append('%s (submission %s)' % (os.path.basename(f), vt_scan.CLEARED[sha]))
+    if cleared:
+        notes = notes.replace('(Microsoft passed every file when published)', '(see the line below)')
+        notes += ('\nMicrosoft\'s analysts reviewed these and removed the detection; VirusTotal may still show its older '
+                  'result for them: %s\n' % ', '.join(cleared))
+    notes += scan_links(files)
 if subprocess.run(['gh', 'release', 'view', tag, '--repo', REPO], capture_output=True).returncode:
     run('gh', 'release', 'create', tag, *files, '--repo', REPO, '--title', 'Bimba-Multiplayer ' + tag,
         '--latest' if '--scanned' in sys.argv else '--prerelease', '--notes', notes)

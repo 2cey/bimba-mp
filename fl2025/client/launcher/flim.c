@@ -113,7 +113,16 @@ static void setup_new_invite(void) {
     flimcfg_set(L"invite_pw", NULL);
 }
 
-static void setup_save(const wchar_t *dir, const wchar_t *name, int discord, int autojoin) {
+static int experimental_on(void) {
+    wchar_t v[8];
+    flimcfg_get(L"experimental", v, 8);
+    return v[0] == L'1';
+}
+
+static void setup_save(const wchar_t *dir, const wchar_t *name, int discord, int autojoin, int experimental) {
+    if (experimental && !experimental_on()) ShellExecuteW(NULL, L"open", EXPERIMENTAL_GUIDE, NULL, NULL, SW_SHOWNORMAL);
+    flimcfg_set(L"experimental", experimental ? L"1" : NULL);
+    g_updExperimental = experimental;
     flimcfg_set(L"name", name);            // (friends know us by this PC, so a new name follows)
     flimcfg_set(L"claimed", L"1");
     flimcfg_set(L"discord", discord ? NULL : L"0");
@@ -134,6 +143,7 @@ static int show_setup(void) {
     s.discord = off[0] != L'0';
     flimcfg_get(L"open_door", off, 8);
     s.autojoin = off[0] == L'1';
+    s.experimental = experimental_on();
     s.nfriends = n < 4 ? n : 4;
     for (i = 0; i < s.nfriends; i++) wcsncpy_s(s.friends[i], 64, f[i].name, _TRUNCATE);
     s.check = setup_check; s.browse = setup_browse; s.clean = setup_clean;
@@ -478,6 +488,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wchar_t from[FLIM_NAME_MAX + 1] = L"", recovered[MAX_PATH] = L"", claimed[8];
     const wchar_t *friendName = NULL;
     (void)prev; (void)cmd; (void)show;
+    g_updExperimental = experimental_on();
     // A link arrives as --url "<link>" and nothing else: more arguments were smuggled in by the link, so none count.
     if (argc > 1 && !wcscmp(argv[1], L"--url")) {
         if (argc != 3 || !link_opened(argv[2])) return 0;

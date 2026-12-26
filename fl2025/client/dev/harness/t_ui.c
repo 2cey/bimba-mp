@@ -175,6 +175,28 @@ int main(int argc, char **argv) {
         handle_msg("{\"t\":\"op\",\"op\":{\"kind\":\"spare\",\"s\":\"& calc\"}}");
         ok = ok && !strcmp(g_spare, good);
     }
+    {   // the app's answer, from one with host takeover (5 lines) and from the released one without (4)
+        static const char *const ANSWER[] = { "a:1/01\npw\nowner\ninvite\nspare\nend\n", "a:1/01\npw\nowner\ninvite\nend\n" };
+        int i;
+        for (i = 0; i < 2; i++) {
+            Attach *a = (Attach *)malloc(sizeof(Attach));
+            HANDLE rd, wr;
+            DWORD put;
+            MSG msg;
+            PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE);
+            ok = ok && a && CreatePipe(&rd, &wr, NULL, 0) && WriteFile(wr, ANSWER[i], (DWORD)strlen(ANSWER[i]), &put, NULL);
+            CloseHandle(wr);
+            a->out = rd; a->host = 1;
+            attach_thread(a);
+            ok = ok && !strcmp(g_attach[3], "invite") && !strcmp(g_attach[4], i ? "" : "spare")
+                 && PeekMessageW(&msg, NULL, WM_FLIM_ATTACHED, WM_FLIM_ATTACHED, PM_REMOVE);
+        }
+    }
+    {   // the sweep holds a change outside the plugin's window: drift never goes out, a real change on the second look
+        Unit u = { 0 };
+        ok = ok && !sweep_may_send(&u, 1, 0) && u.recheckAt && !sweep_may_send(&u, 2, 0) && !sweep_may_send(&u, 3, 0)
+             && sweep_may_send(&u, 3, 0) && !u.seen && sweep_may_send(&u, 4, 1);
+    }
     {   int bad = flicker_test(); if (bad) printf("flicker: %d wrong\n", bad); ok = ok && !bad; }
     printf(ok ? "OK\n" : "FAIL\n");
     return !ok;

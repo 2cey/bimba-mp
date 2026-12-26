@@ -25,10 +25,10 @@ def read(folder, name):
         return None
 
 
-def publish(folder, version, files):
+def publish(folder, version, files, channel=1):
     for name, data in files.items():
         write(folder, name, data)
-    text = 'bimba-update 1\nversion %d\n' % version
+    text = 'bimba-update %d\nversion %d\n' % (channel, version)
     text += ''.join('%s %s\n' % (hashlib.sha256(d).hexdigest(), n) for n, d in files.items())
     write(folder, 'update.manifest', text.encode())
     subprocess.check_call([os.path.join(OUT, 'sign.exe'), 'sign', os.path.join(ROOT, 'update-signing.key'),
@@ -56,11 +56,11 @@ def main():
     server = subprocess.Popen(['node', os.path.join(ROOT, 'server', 'dist', 'server.js')], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def run(version=100):
+    def run(version=100, *extra, channel=1):
         shutil.rmtree(friend, ignore_errors=True)
-        publish(friend, version, old)
+        publish(friend, version, old, channel)
         exe = os.path.join(friend, 'bimba-multiplayer.exe')
-        return subprocess.check_output([exe, str(port), friend + os.sep], text=True).split()[0]
+        return subprocess.check_output([exe, str(port), friend + os.sep] + list(extra), text=True).split()[0]
 
     def unchanged():
         leftovers = [f for _, _, fs in os.walk(friend) for f in fs if f.endswith('.new')]
@@ -90,6 +90,12 @@ def main():
         check('the new manifest is kept', read(friend, 'update.manifest') == read(host, 'update.manifest'))
         check('nothing to do when versions match', run(200) == '0' and unchanged())
         check('never goes back to an older build', run(300) == '0' and unchanged())
+
+        publish(host, 200, new, channel=2)
+        check('an experimental build is ignored without the setting', run() == '0' and unchanged())
+        check('and installed with it', run(100, 'exp') == '1' and all(read(friend, n) == d for n, d in new.items()))
+        publish(host, 200, new)
+        check('an experimental copy moves on to a newer normal build', run(100, channel=2) == '1')
 
         write(host, 'bimba_engine.dll', b'swapped after signing')
         check('a file that does not match the manifest: refused, nothing changed', run() == '-1' and unchanged())

@@ -22,6 +22,16 @@ const cloud = require('./cloud.js');
     assert.strictEqual(await get('bimba_engine.dll'), assets['bimba_engine.dll']);
     assert.strictEqual(await get('nothing.txt'), null);
     assert.strictEqual(await get('a/..%2f..%2fx.y'), null);
+    const two = http.createServer((q, r) => {
+        const v = { '/old/update.manifest': 5, '/new/update.manifest': 9 }[q.url];
+        if (v) r.end(`bimba-update 1\nversion ${v}\n`); else r.writeHead(404).end();
+    }).listen(0, '127.0.0.1');
+    await new Promise(ok => two.once('listening', ok));
+    const at = p => `http://127.0.0.1:${two.address().port}/${p}/`;
+    assert.strictEqual(await cloud.newest([at('old'), at('new')]), at('new'));
+    assert.strictEqual(await cloud.newest([at('new'), at('old')]), at('new'));
+    assert.strictEqual(await cloud.newest([at('old'), at('missing')]), at('old'));
+    two.close();
     page.close();
     local.close();
     console.log('OK');

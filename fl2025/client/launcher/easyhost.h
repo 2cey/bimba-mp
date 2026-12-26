@@ -426,12 +426,14 @@ static int cloud_serve(const wchar_t *here, HANDLE *job) {
     WSAStartup(MAKEWORD(2, 2), &wd);
     port = free_port();
     *job = child_job();
-    swprintf_s(cmd, 2048, L"\"%s\" \"%s\" serve %d", node, js, port);
+    swprintf_s(cmd, 2048, L"\"%s\" \"%s\" serve %d%s", node, js, port, g_updExperimental ? L" experimental" : L"");
     return run_hidden(*job, cmd, here, NULL) && wait_port(port, 5000) ? port : 0;
 }
 
 static UiVersion g_ver;
 static wchar_t g_verHere[MAX_PATH];
+
+static int g_verExp;                   // this copy is an experimental build
 
 // This copy's version from its update.manifest: 0 when it isn't a packaged copy.
 static unsigned long long version_mine(void) {
@@ -442,6 +444,7 @@ static unsigned long long version_mine(void) {
     upd_path(g_verHere, "update.manifest", L"", path);
     if ((m = upd_read(path, UPD_MAX_MANIFEST, &len)) == NULL) return 0;
     v = upd_version(m);
+    g_verExp = upd_experimental(m);
     free(m);
     return v;
 }
@@ -450,10 +453,11 @@ static unsigned long long version_mine(void) {
 static DWORD WINAPI version_check(LPVOID p) {
     HANDLE job;
     size_t len;
+    int was = g_updExperimental;
     int port = cloud_serve(g_verHere, &job);
     char *m = port ? upd_get(port, "update.manifest", UPD_MAX_MANIFEST, &len) : NULL;
     (void)p;
-    if (m && upd_version(m)) InterlockedCompareExchange(&g_ver.state, upd_age(version_mine(), upd_version(m)), VER_UNKNOWN);
+    if (m && upd_version(m) && was == g_updExperimental) InterlockedCompareExchange(&g_ver.state, upd_age(version_mine(), upd_version(m)), VER_UNKNOWN);
     free(m);
     if (job) CloseHandle(job);
     return 0;
@@ -477,6 +481,14 @@ static void version_thread(LPTHREAD_START_ROUTINE f) {
 }
 static void version_click(void) { version_thread(version_install); }
 
+// The start screen's experimental switch: remember it, and look again at the other channel.
+static void version_channel(int experimental) {
+    flimcfg_set(L"experimental", experimental ? L"1" : NULL);
+    g_updExperimental = experimental;
+    InterlockedExchange(&g_ver.state, VER_UNKNOWN);
+    version_thread(version_check);
+}
+
 // Sets up the version button and checks in the background. A dev build (no manifest) has no button.
 static void version_start(const wchar_t *here) {
     unsigned long long mine;
@@ -487,7 +499,9 @@ static void version_start(const wchar_t *here) {
     when = (time_t)mine;
     if (localtime_s(&t, &when)) return;
     wcsftime(g_ver.label, 32, L"v%y.%m.%d", &t);
+    if (g_verExp) wcscat_s(g_ver.label, 32, L" exp");
     g_ver.update = version_click;
+    if (g_updExperimental) { g_ver.channel = version_channel; g_ver.experimental = 1; }
     version_thread(version_check);
 }
 

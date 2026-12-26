@@ -1,3 +1,8 @@
 name = "bimba-reports"
 main = "worker.mjs"
 compatibility_date = "2026-12-01"
+preview_urls = false
+# your own id: npx wrangler kv namespace create REPORTS
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "7856de78b1444b47960567500f5db775"
