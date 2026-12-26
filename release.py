@@ -109,10 +109,10 @@ for name in [l[65:] for l in lines[2:] if l] + ['update.manifest', 'update.sig']
 # a reused folder must be the kind being published: an experimental build must never become the latest release
 if experimental != (lines[0] == 'bimba-update 2'):
     sys.exit('STOPPED: the built folder is %san experimental build.' % ('not ' if experimental else ''))
-if not experimental:                                  # no installer to download: experimental comes by update only
-    # BIMBA_SETUP: keep an already released installer as the download (it updates itself from the version button)
-    shutil.copy2(os.environ.get('BIMBA_SETUP') or os.path.join(OUT, 'Bimba-Multiplayer-Setup.exe'),
-                 os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'))
+# The installer: for experimental only the first time, until a normal release has the switch.
+# BIMBA_SETUP: keep an already released installer as the download (it updates itself from the version button)
+shutil.copy2(not experimental and os.environ.get('BIMBA_SETUP') or os.path.join(OUT, 'Bimba-Multiplayer-Setup.exe'),
+             os.path.join(assets, 'Bimba-Multiplayer-Setup.exe'))
 tag = 'v' + time.strftime('%y.%m.%d.%H%M', time.localtime(int(lines[1].split()[1])))
 
 check(app, secrets)
@@ -138,8 +138,9 @@ programs = [f for f in files if f.endswith(('.exe', '.dll'))]
 if experimental:
     flagged = vt_scan.check(programs, report=True)
     push_source('Bimba-Multiplayer source ' + run('git', 'rev-parse', '--short', 'HEAD'))
-    notes = ('**Experimental build %s.** Antivirus may flag it. Do not download these files by hand: read '
-             '[EXPERIMENTAL.md](https://github.com/%s/blob/main/EXPERIMENTAL.md) and turn it on in the app.\n\n'
+    notes = ('**Experimental build %s.** Antivirus may flag it: read '
+             '[EXPERIMENTAL.md](https://github.com/%s/blob/main/EXPERIMENTAL.md) first. Only the first time, download '
+             '**Bimba-Multiplayer-Setup.exe** below; after that the app updates itself.\n\n'
              'Flagged by Microsoft when published: %s\n\n**VirusTotal scans:**\n%s'
              % (tag, REPO, ', '.join(os.path.basename(f) for f in flagged) or 'none', scan_links(files)))
     if subprocess.run(['gh', 'release', 'view', 'experimental', '--repo', REPO], capture_output=True).returncode:

@@ -1617,6 +1617,23 @@ static void logmsg(const char *fmt, ...) {
     }
 }
 
+// Writing notes has frozen FL (BEAT inHook=1, no dump). The main thread names its step here and the watchdog
+// prints one that stops moving.
+#define HANG_MS 3000
+static const char *volatile g_step = NULL;
+static volatile DWORD g_stepAt = 0;
+static void at_step(const char *s) { g_stepAt = GetTickCount(); g_step = s; }
+
+// The step that has not moved for HANG_MS, once (else NULL).
+static const char *hung_step(DWORD now) {
+    static DWORD told = 0;
+    const char *s = g_step;
+    DWORD at = g_stepAt;
+    if (!s || at == told || (LONG)(now - at) < HANG_MS) return NULL;
+    told = at;
+    return s;
+}
+
 static unsigned hash_id(uint32_t id) { return (id * 2654435761u) % HASH_SIZE; }
 
 static Slot *slot_by_id(uint32_t id) {
@@ -1983,6 +2000,7 @@ typedef struct {
 #define REBASE_MS        1500    // silent re-baseline of a unit this long after a remote apply
 #define INPUT_RECENT_MS  5000    // "someone is using FL": gate for sweeps and state sends
 #define SWEEP_MS         700     // one round-robin state check per this interval
+#define SMP_QUIET_MS     400     // input quiet this long before the focused Sampler is checked
 #define STRUCT_MS        500     // channel list / plugin identity scan interval
 
 static Unit g_chU[MAX_CH];
@@ -2097,27 +2115,56 @@ static uint64_t fnv64(const unsigned char *p, size_t n) {
     return h ? h : 1;
 }
 
-// Hash of a saved .fst, skipping the 14-byte "FLhd" header: it embeds the
-// project's channel count, which would make every unit look changed on add/delete.
-// Event 0 = 0x41 / 0x40 in an effect slot's state is whether its editor window is open. Each person has their
-// own windows, so it is not a change: without this, opening one resent the whole plugin and reloaded it there.
 typedef int (*flpev_t)(void *ctx, int id, const unsigned char *p, size_t n, size_t at, size_t end);
 static int flp_walk(const unsigned char *d, size_t n, flpev_t cb, void *ctx);
-static int editor_open_cb(void *ctx, int id, const unsigned char *p, size_t n, size_t at, size_t end) {
+
+// ---- each person's plugin windows inside saved states ----
+// FL saves a plugin's window with the plugin: in the plugin record (event 212) flags +16 bit 0 =
+// editor open, +36 / +40 = editor x / y, +44 / +48 = its width / height; a VST wrapper (event 201
+// "Fruity Wrapper") also keeps its editor size in record 2 of its data (event 213, bytes 1..8). That is
+// one person's view, so it must not count as a change, and loading someone's state must not open, close,
+// move or resize our windows.
+typedef struct { unsigned char *rec, *wrap; int wrapper; } WinBytes;
+static int winbytes_cb(void *ctx, int id, const unsigned char *p, size_t n, size_t at, size_t end) {
+    WinBytes *w = (WinBytes *)ctx;
     (void)at; (void)end;
-    if (id != 0 || n != 1 || *p != 0x41) return 1;
-    *(const unsigned char **)ctx = p;
-    return 0;
+    if (id == 201) w->wrapper = n >= 28 && memcmp(p, L"Fruity Wrapper", 28) == 0;
+    else if (id == 212 && n >= 52 && !w->rec) w->rec = (unsigned char *)p;
+    else if (id == 213 && w->wrapper && !w->wrap) {
+        size_t o = 4;                                         // 4-byte header, then [u32 id][u64 length][data]
+        while (o + 12 <= n) {
+            uint32_t rid = *(const uint32_t *)(p + o);
+            uint64_t ln = *(const uint64_t *)(p + o + 4);
+            if (ln > n - o - 12) break;
+            if (rid == 2 && ln >= 9) { w->wrap = (unsigned char *)p + o + 13; break; }
+            o += 12 + (size_t)ln;
+        }
+    }
+    return 1;
 }
+static void winbytes_find(unsigned char *d, size_t n, WinBytes *w) { memset(w, 0, sizeof(*w)); flp_walk(d, n, winbytes_cb, w); }
+// Before loading someone's state: our own window bytes (from own, our current save) go in; with
+// nothing of ours to keep, the editor stays closed.
+static void winbytes_keep(unsigned char *d, size_t n, unsigned char *own, size_t on) {
+    WinBytes a, b;
+    winbytes_find(d, n, &a);
+    if (own) winbytes_find(own, on, &b); else memset(&b, 0, sizeof(b));
+    if (a.rec) a.rec[16] = (unsigned char)((a.rec[16] & ~1) | (b.rec ? b.rec[16] & 1 : 0));
+    if (a.rec && b.rec) memcpy(a.rec + 36, b.rec + 36, 16);
+    if (a.wrap && b.wrap) memcpy(a.wrap, b.wrap, 8);
+}
+
+// Hash of a saved .fst without its window bytes, skipping the 14-byte "FLhd" header: it embeds the
+// project's channel count, which would make every unit look changed on add/delete.
 static uint64_t state_hash(const unsigned char *d, size_t n) {
-    const unsigned char *open = NULL;
     unsigned char *c;
+    WinBytes w;
     uint64_t h;
-    if (n <= 14 || memcmp(d, "FLhd", 4) != 0) return fnv64(d, n);
-    flp_walk(d, n, editor_open_cb, &open);
-    if (!open || (c = (unsigned char *)malloc(n)) == NULL) return fnv64(d + 14, n - 14);
+    if (n <= 14 || memcmp(d, "FLhd", 4) != 0 || (c = (unsigned char *)malloc(n)) == NULL) return fnv64(d, n);
     memcpy(c, d, n);
-    c[open - d] = 0x40;
+    winbytes_find(c, n, &w);
+    if (w.rec) { w.rec[16] &= (unsigned char)~1; w.rec[17] &= (unsigned char)~1; memset(w.rec + 36, 0, 16); }   // +17 bit 0: set by the first open
+    if (w.wrap) memset(w.wrap, 0, 8);
     h = fnv64(c + 14, n - 14);
     free(c);
     return h;
@@ -2243,6 +2290,11 @@ static void do_snap(const QItem *it) {
     free(d);
 }
 
+static void write_bytes(const char *path, const unsigned char *d, size_t n) {
+    FILE *f = NULL;
+    if (fopen_s(&f, path, "wb") == 0 && f) { fwrite(d, 1, n, f); fclose(f); }
+}
+
 static void do_load(const QItem *it) {
     Unit *u = unit_ptr(it->unit, it->a, it->b);
     void *obj = unit_obj(it->unit, it->a, it->b);
@@ -2252,13 +2304,17 @@ static void do_load(const QItem *it) {
     uint64_t hin = in ? state_hash(in, n) : 0;
     if (in) plug_agreed_set(it->unit, it->a, it->b, in, n);   // what a plugin-lock revert restores
     if (in) slog_unit("received", it->unit, it->a, it->b, in, n, 1);
-    free(in);
     // skip units that are already identical: a reload costs seconds, and some plugins crash on one
     {
         size_t m = 0;
         unsigned char *own = unit_save(it->unit, it->a, it->b, &m);
         uint64_t hown = own ? state_hash(own, m) : 0;
+        if (in) {
+            winbytes_keep(in, n, own, m);                     // our windows stay as they are
+            write_bytes(it->path, in, n);
+        }
         free(own);
+        free(in);
         if (hown && hown == hin) { u->hash = hown; u->suppressUntil = GetTickCount(); return; }
     }
     u->identAt = 0; u->lastAct = 0; u->burst = 0;
@@ -2723,9 +2779,12 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
     unsigned char *in = n ? (unsigned char *)malloc((size_t)n * NOTE_SIZE) : NULL;
     unsigned char *old = NULL;
     if (in) { memcpy(in, recs, (size_t)n * NOTE_SIZE); notes_clear_sel(in, n); }
+    at_step("notes_apply: unit_agreed");
     unit_agreed(1, p, in, n);
+    at_step("notes_apply: waiting for FL's note lock");
     EnterCriticalSection(note_lock());
     __try {
+        at_step("notes_apply: get the pattern's note array");
         char *a = (char *)g_noteArr(p, 1);
         if (a) {
             noteadd_t add = (noteadd_t)(*(void ***)a)[NOTEADD_VSLOT];
@@ -2744,7 +2803,9 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
                     if (!(r[NOTE_SEL_OFS] & NOTE_SEL_BIT) && memcmp(r, o, NOTE_SIZE) == 0) { r[NOTE_SEL_OFS] |= NOTE_SEL_BIT; break; }
                 }
             }
+            at_step("notes_apply: delete the old notes");
             for (k = (int)*(unsigned *)(a + NOTES_COUNT) - 1; k >= 0; k--) g_noteDel(a, k, 0);
+            at_step("notes_apply: add the new notes");
             {   // never a note on a channel this FL doesn't have (the racks can differ for a moment): FL calls
                 // those invalid, and crashed a host that saved the project with one (friend's log, 24 Dec)
                 void **items; int nc = chan_list(&items);
@@ -2757,6 +2818,7 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
     LeaveCriticalSection(note_lock());
     free(old); free(in);
     {
+        at_step("notes_apply: refresh the channel grids");
         void **items; int nc = chan_list(&items);
         __try {
             for (k = 0; k < nc; k++) {
@@ -2765,10 +2827,13 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("NOTES grid refresh faulted"); }
     }
+    at_step("notes_apply: redraw the editors");
     redraw_editors();
+    at_step("notes_apply: hash the pattern");
     g_patSeen[p] = g_patHash[p] = notes_hash(p);
     g_patChangedAt[p] = 0;
     g_patSuppress[p] = GetTickCount() + NOTES_SETTLE_MS;
+    at_step(NULL);
 }
 
 static char *notes_json_item(int p, const unsigned char *d, unsigned n) {
@@ -6989,6 +7054,7 @@ static void grp_remote_apply(int isPat, int idx, unsigned g, const unsigned char
     // one channel's notes, for a channel we don't have (yet): nothing is recorded as agreed, so a later edit
     // here doesn't send it back as deleted
     if (isPat && (int)g >= chan_list(&items)) { logmsg("NOTES pattern %d: channel %u isn't here, left out", idx, g); return; }
+    at_step("remote apply: read what is there");
     unsigned char *cur = isPat ? notes_copy(idx, &nc) : clips_copy(idx, &nc);
     unsigned char *G = agreed_copy(isPat, idx, &ng);
     unsigned char *Ls = grp_sorted(cur, nc, isPat), *Gs = grp_sorted(G, ng, isPat), *Rs = grp_sorted(recs, n, isPat);
@@ -6998,6 +7064,7 @@ static void grp_remote_apply(int isPat, int idx, unsigned g, const unsigned char
     char key[40];
     free(cur); free(G);
     grp_key(key, sizeof(key), isPat, idx, g);
+    at_step("remote apply: merge");
     if (grp_in(g, ch, nch)) hint_if_held(key);    // our unsent edit of this group is replaced
     glow_changed(isPat, idx, g, Ls, nc, Rs, n);   // what they changed glows in their color
     grp_take(&merged, &nm, Ls, nc, isPat, &one, 1, 0);
@@ -7005,6 +7072,7 @@ static void grp_remote_apply(int isPat, int idx, unsigned g, const unsigned char
     grp_take(&agr, &nagr, Gs, ng, isPat, &one, 1, 0);
     grp_take(&agr, &nagr, Rs, n, isPat, &one, 1, 1);
     if (isPat) notes_apply(idx, merged, nm); else clips_apply(idx, merged, nm);
+    at_step("remote apply: store as agreed");
     EnterCriticalSection(&g_ulockLock);
     if (isPat) ustate_set(&g_patLast[idx], agr, nagr, NOTE_SIZE);
     else { ustate_set(&g_clipLast, agr, nagr, CLIP_SIZE); g_clipLastArr = idx; }
@@ -7015,6 +7083,7 @@ static void grp_remote_apply(int isPat, int idx, unsigned g, const unsigned char
         if (isPat) { g_patHash[idx] = h; g_patChangedAt[idx] = GetTickCount(); }
         else { g_clipHash = h; g_clipChangedAt = GetTickCount(); g_clipRebaseUntil = 0; }
     }
+    at_step(NULL);
     logmsg("%s applied %s %d group %u (%u records, %u in all)", isPat ? "NOTES" : "CLIPS", isPat ? "pattern" : "arrangement", idx, g, n, nm);
     free(Ls); free(Gs); free(Rs); free(merged); free(agr);
 }
@@ -7421,6 +7490,17 @@ static int chan_list_changed(void) {
     return 0;
 }
 
+// The channel without a plugin (Sampler, audio clip) whose window the user last clicked in, or -1.
+static int focused_sampler(int nch) {
+    void **items; int n = chan_list(&items), i;
+    HWND at = g_focusHwnd;
+    for (i = 0; at && items && i < n && i < nch; i++) {
+        HWND form = form_hwnd(items[i]);
+        if (form && (at == form || IsChild(form, at))) return g_chU[i].inst ? -1 : i;
+    }
+    return -1;
+}
+
 // Decide when units need a state snapshot (runs on the poll thread; the
 // snapshots themselves are queued for the main thread).
 static void schedule_units(DWORD now) {
@@ -7429,6 +7509,18 @@ static void schedule_units(DWORD now) {
     int i, t, s, nch = g_nChKnown, nm = mix_count();
     if (now - lastStruct >= STRUCT_MS) { enqueue_unit(T_STRUCT, 0, 0, 0, 0, NULL); lastStruct = now; }
     if (nch < 0) return;
+    // A Sampler's settings (time stretch pitch, reverse, ...) mostly move no param, so the one being worked in is
+    // checked as soon as the user lets go; the sweep below would get there late, and a knob tweak would swallow it.
+    static DWORD checked = 0;
+    DWORD input = g_lastInput;
+    int smp = focused_sampler(nch);
+    if (smp >= 0 && input != checked && (LONG)(now - input) >= SMP_QUIET_MS) {
+        Unit *u = &g_chU[smp];
+        if (!u->lastAct && !u->identAt && !u->addAt && !u->baselineAt && now >= u->suppressUntil) {
+            checked = input;
+            enqueue_unit(T_SNAP, U_CH, smp, 0, u->hash ? SNAP_SWEEP : SNAP_BASELINE, NULL);
+        }
+    }
     for (i = 0; i < nch + nm * MAX_FX_SLOTS; i++) {
         int unit = i < nch ? U_CH : U_FX;
         int a = i < nch ? i : (i - nch) / MAX_FX_SLOTS, b = i < nch ? 0 : (i - nch) % MAX_FX_SLOTS;
@@ -7444,7 +7536,7 @@ static void schedule_units(DWORD now) {
         } else if (!u->identAt && u->lastAct && now - u->lastAct > SETTLE_ACT_MS) {
             // a preset-sized burst may carry state params don't cover; plain knob
             // tweaks only move the baseline (a full reload on the peer would glitch audio)
-            enqueue_unit(T_SNAP, unit, a, b, u->burst ? SNAP_IF_DIFF : SNAP_BASELINE, NULL);
+            enqueue_unit(T_SNAP, unit, a, b, u->burst || (unit == U_CH && a == smp) ? SNAP_IF_DIFF : SNAP_BASELINE, NULL);
             u->lastAct = 0; u->burst = 0;
         } else if (u->recheckAt && (LONG)(now - u->recheckAt) >= 0) {
             u->recheckAt = 0;
@@ -7522,6 +7614,8 @@ static DWORD WINAPI pollThread(LPVOID p) {
     LONG seenGen = g_structGen;
     for (;;) {
         DWORD now = GetTickCount();
+        const char *hung = hung_step(now);
+        if (hung) logmsg("HANG main thread has not moved for %d s: %s", HANG_MS / 1000, hung);
         if (now - lastBeat > 30000) {
             int depth = (g_qt - g_qh + QCAP) % QCAP;
             logmsg("BEAT queue=%d inHook=%ld hookCalls=%ld chanChanged=%d known=%d", depth, g_inHook,

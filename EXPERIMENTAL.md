@@ -1,6 +1,6 @@
 # Experimental builds
 
-*Not in a released version yet.*
+*The normal release does not have the switch yet, so the first time you install it from the experimental release.*
 
 The newest changes, before they are ready for everyone. **Off unless you turn it on.** They are not tried as much as
 the normal builds, and **Microsoft Defender or your antivirus may flag and delete them**. To run a flagged one you
@@ -12,8 +12,7 @@ builds: you miss nothing for long.
 
 ## Turn it on
 
-1. Install the normal [latest release](https://github.com/2cey/bimba-mp/releases/latest). Do not download
-   experimental files by hand: the app gets them for you.
+1. Install the normal [latest release](https://github.com/2cey/bimba-mp/releases/latest), if you have not yet.
 2. Windows Security > **Virus & threat protection** > under *Virus & threat protection settings*, **Manage settings**
    > **Exclusions** > **Add or remove exclusions** > **Add an exclusion** > **Folder**.
 3. Paste this into the address bar and press **Select Folder**:
@@ -25,6 +24,9 @@ builds: you miss nothing for long.
    Exclude only this folder. Never exclude Downloads, your user folder or a whole drive, and never turn Defender off.
 4. In Bimba-Multiplayer: **Settings** > **Experimental builds** > on > **Save**.
 5. Close and reopen the app, then press the version button, bottom right. The version then ends in `exp`.
+
+**No "Experimental builds" setting yet?** Do steps 2 and 3, then download **Bimba-Multiplayer-Setup.exe** from the
+[experimental release](https://github.com/2cey/bimba-mp/releases/tag/experimental), run it, and do steps 4 and 5.
 
 Another antivirus has its own exclusion list: add the same folder there.
 

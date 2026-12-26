@@ -167,14 +167,21 @@ int main(int argc, char **argv) {
         ok = ok && vst_missing(&pi) == 0;
     }
     // an open editor window is not a change to a slot; anything else is
-    {
-        unsigned char s[32] = "FLhd\6\0\0\0\0\0\0\0\x60\0FLdt\4\0\0\0";
-        uint64_t shut;
-        s[22] = 0; s[23] = 0x40; s[24] = 1; s[25] = 7;          // event 0, then event 1
-        shut = state_hash(s, 26);
-        s[23] = 0x41; ok = ok && state_hash(s, 26) == shut;
-        s[25] = 8;    ok = ok && state_hash(s, 26) != shut;
-        s[25] = 7; s[23] = 1; shut = state_hash(s, 26); s[23] = 0; ok = ok && state_hash(s, 26) != shut;   // 0 / 1 stays a change
+    {   // a window is one person's: opening or moving it is not a change, and a friend's state leaves ours alone
+        unsigned char x[2][22 + 54 + 2], *rx, *ry;
+        size_t n = sizeof(x[0]);
+        for (int i = 0; i < 2; i++) {
+            memset(x[i], 0, n); memcpy(x[i], "FLhd\6\0\0\0\x30\0\0\0\x60\0FLdt", 18);
+            *(uint32_t *)(x[i] + 18) = (uint32_t)(n - 22);
+            x[i][22] = 212; x[i][23] = 52; x[i][24 + 16] = 0x40; x[i][n - 2] = 7;
+        }
+        rx = x[0] + 24; ry = x[1] + 24;
+        ry[16] = 0x41; ry[17] = 1; ry[36] = 9; ry[44] = 5;              // open (first time), moved, resized
+        ok = ok && state_hash(x[0], n) == state_hash(x[1], n);
+        winbytes_keep(x[1], n, x[0], n); ok = ok && ry[16] == 0x40 && !ry[36] && !ry[44];
+        ry[16] = 0x41; winbytes_keep(x[1], n, NULL, 0); ok = ok && ry[16] == 0x40;   // new here: stays shut
+        rx[16] = 0x41; winbytes_keep(x[1], n, x[0], n); ok = ok && ry[16] == 0x41;   // ours open: stays open
+        x[1][n - 1] = 8;  ok = ok && state_hash(x[0], n) != state_hash(x[1], n);      // a real setting is a change
     }
     // the host's name, which decides where a friend's kept copy may go
     {

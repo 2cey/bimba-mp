@@ -56,6 +56,31 @@ static int flicker_test(void) {
     return bad;
 }
 
+// the Sampler the user is working in: its window has the last click, and it holds no plugin
+static int sampler_test(void) {
+    static char obj[2][0x100], form[2][0x500], list[0x20], *lp = list, **pp = &lp;
+    static void *items[2];
+    HWND w[2], inner;
+    int i, bad;
+    g_mainForm = mk(L"TFruityLoopsMainForm", L"", NULL, -30000, -30000, 600, 400);
+    for (i = 0; i < 2; i++) {
+        w[i] = mk(L"TPluginForm", L"", g_mainForm, i * 100, 0, 100, 100);
+        items[i] = obj[i];
+        *(void **)(obj[i] + CHAN_FORM) = form[i];
+        *(uint32_t *)(form[i] + ED_HWND) = (uint32_t)(uintptr_t)w[i];
+    }
+    inner = mk(L"TFruityLoopsMainForm", L"", w[0], 0, 0, 10, 10);
+    *(void ***)(list + 8) = items; *(int *)(list + 0x10) = 2;
+    g_flBase = (unsigned char *)&pp - (CHANLIST_VA - IMG_BASE);
+    g_chU[0].inst = NULL; g_chU[1].inst = (void *)1;
+    g_focusHwnd = inner; bad = focused_sampler(2) != 0;
+    g_focusHwnd = w[1];  bad += focused_sampler(2) != -1;     // a plugin, not a Sampler
+    g_focusHwnd = g_mainForm; bad += focused_sampler(2) != -1;
+    g_focusHwnd = NULL; g_flBase = NULL; g_chU[1].inst = NULL;
+    DestroyWindow(g_mainForm); g_mainForm = NULL;
+    return bad;
+}
+
 static RECT bar_in(HWND row) { RECT b; GetWindowRect(g_netBar, &b); MapWindowPoints(NULL, row, (POINT *)&b, 2); return b; }
 // FL's toolbar is many small panels: fill [from, to) of a row with them
 static void fill(HWND row, int from, int to) { for (; from < to; from += 100) mk(L"TBlock", L"", row, from, 0, min(100, to - from), 41); }
@@ -197,7 +222,15 @@ int main(int argc, char **argv) {
         ok = ok && !sweep_may_send(&u, 1, 0) && u.recheckAt && !sweep_may_send(&u, 2, 0) && !sweep_may_send(&u, 3, 0)
              && sweep_may_send(&u, 3, 0) && !u.seen && sweep_may_send(&u, 4, 1);
     }
+    {   // the watchdog names a stuck step once, and nothing when the work finished
+        at_step("x");
+        DWORD t = g_stepAt;
+        ok = ok && !hung_step(t + HANG_MS - 1) && hung_step(t + HANG_MS) && !hung_step(t + HANG_MS + 1);
+        at_step(NULL);
+        ok = ok && !hung_step(g_stepAt + HANG_MS);
+    }
     {   int bad = flicker_test(); if (bad) printf("flicker: %d wrong\n", bad); ok = ok && !bad; }
+    {   int bad = sampler_test(); if (bad) printf("sampler: %d wrong\n", bad); ok = ok && !bad; }
     printf(ok ? "OK\n" : "FAIL\n");
     return !ok;
 }
