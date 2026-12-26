@@ -2,6 +2,7 @@
 and a release that the app's version button and new users download from.
 
     client\\build.bat and fl2025\\client\\build.bat first, everything committed, then:
+    py -3.12 release.py --source     pushes only the source, no release
     py -3.12 release.py              dry run: builds and checks in fl2025/client/out/public, uploads nothing
     py -3.12 release.py --publish    scans every exe and dll on VirusTotal (vt_scan.py), and only if Microsoft passes all
                                      pushes and makes a pre-release, which nobody's version button sees yet
@@ -52,14 +53,48 @@ def check(folder, secrets):
 
 if run('git', 'status', '--porcelain'):
     sys.exit('Commit first: the published source is HEAD.')
-if '--reuse' not in sys.argv:
-    subprocess.run([sys.executable, '-I', os.path.join(FL25, 'package.py'), '--public'], check=True, cwd=FL25)
-app = os.path.join(OUT, 'Bimba-Multiplayer')
-
 source = os.path.join(OUT, 'source')
 shutil.rmtree(source, ignore_errors=True)
 with tarfile.open(fileobj=io.BytesIO(subprocess.run(['git', 'archive', 'HEAD'], check=True, capture_output=True, cwd=ROOT).stdout)) as t:
     t.extractall(source, filter='data')
+
+secrets = secrets_of_this_pc()
+check(source, secrets + [b"@" + b"gmail.com"])                   # no personal address in the published source
+
+
+def push_source(message):
+    if subprocess.run(['gh', 'repo', 'view', REPO], capture_output=True).returncode:
+        run('gh', 'repo', 'create', REPO, '--public', '--description', 'Make music together in FL Studio, live.')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as clone:
+        run('git', 'clone', '-q', 'https://github.com/%s.git' % REPO, clone)
+        released = run('git', 'log', '-1', '--format=%H', '--grep=^Bimba-Multiplayer [vs]', cwd=clone)
+        for entry in os.listdir(clone):
+            if entry != '.git':
+                p = os.path.join(clone, entry)
+                shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+        shutil.copytree(source, clone, dirs_exist_ok=True)
+        who = run('gh', 'api', 'user', '-q', '.login')
+        run('git', 'config', 'user.name', who, cwd=clone)          # never a real address in a public commit
+        run('git', 'config', 'user.email', '%s+%s@users.noreply.github.com' % (run('gh', 'api', 'user', '-q', '.id'), who), cwd=clone)
+        run('git', 'add', '-A', cwd=clone)
+        # a merged pull request would be undone here: everything changed there since this script last wrote it must be here too
+        if released and '--public-changes-ported' not in sys.argv:
+            theirs = set(run('git', 'diff', '--name-only', released, 'HEAD', cwd=clone).splitlines())
+            lost = sorted(theirs & set(run('git', 'diff', '--cached', '--name-only', 'HEAD', cwd=clone).splitlines()))
+            if lost:
+                sys.exit('The public repo has changes this one lacks (a pull request?). Bring them here first, or add '
+                         '--public-changes-ported:\n  ' + '\n  '.join(lost))
+        if run('git', 'status', '--porcelain', cwd=clone):
+            run('git', 'commit', '-q', '-m', message, cwd=clone)
+            run('git', 'push', '-q', 'origin', 'HEAD:main', cwd=clone)
+
+
+if '--source' in sys.argv:                            # the source only: nothing is built or released
+    push_source('Bimba-Multiplayer source ' + run('git', 'rev-parse', '--short', 'HEAD'))
+    sys.exit('Source published.')
+if '--reuse' not in sys.argv:
+    subprocess.run([sys.executable, '-I', os.path.join(FL25, 'package.py'), '--public'], check=True, cwd=FL25)
+app = os.path.join(OUT, 'Bimba-Multiplayer')
 
 assets = os.path.join(OUT, 'assets')
 shutil.rmtree(assets, ignore_errors=True)
@@ -71,8 +106,6 @@ for name in [l[65:] for l in lines[2:] if l] + ['update.manifest', 'update.sig']
 shutil.copy2(os.path.join(OUT, 'Bimba-Multiplayer-Setup.exe'), assets)
 tag = 'v' + time.strftime('%y.%m.%d.%H%M', time.localtime(int(lines[1].split()[1])))
 
-secrets = secrets_of_this_pc()
-check(source, secrets + [b"@" + b"gmail.com"])                   # no personal address in the published source
 check(app, secrets)
 check(assets, secrets)
 files = sorted(os.path.join(assets, f) for f in os.listdir(assets))
@@ -85,22 +118,7 @@ if '--publish' not in sys.argv:
     sys.exit(0)
 vt_scan.check([f for f in files if f.endswith(('.exe', '.dll'))])    # nothing Microsoft flags goes public
 
-if subprocess.run(['gh', 'repo', 'view', REPO], capture_output=True).returncode:
-    run('gh', 'repo', 'create', REPO, '--public', '--description', 'Make music together in FL Studio, live.')
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as clone:
-    run('git', 'clone', '-q', 'https://github.com/%s.git' % REPO, clone)
-    for entry in os.listdir(clone):
-        if entry != '.git':
-            p = os.path.join(clone, entry)
-            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-    shutil.copytree(source, clone, dirs_exist_ok=True)
-    who = run('gh', 'api', 'user', '-q', '.login')
-    run('git', 'config', 'user.name', who, cwd=clone)          # never a real address in a public commit
-    run('git', 'config', 'user.email', '%s+%s@users.noreply.github.com' % (run('gh', 'api', 'user', '-q', '.id'), who), cwd=clone)
-    run('git', 'add', '-A', cwd=clone)
-    if run('git', 'status', '--porcelain', cwd=clone):
-        run('git', 'commit', '-q', '-m', 'Bimba-Multiplayer ' + tag, cwd=clone)
-        run('git', 'push', '-q', 'origin', 'HEAD:main', cwd=clone)
+push_source('Bimba-Multiplayer ' + tag)
 notes = ('New here: download **Bimba-Multiplayer-Setup.exe**. Already have it: press the version button.\n\n'
          'The other files are what that button downloads.\n\nSHA-256 of the setup: `%s`' % digest)
 if '--scanned' in sys.argv:                           # every program file, not only the setup: see README

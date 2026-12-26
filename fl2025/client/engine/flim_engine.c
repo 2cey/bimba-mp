@@ -28,6 +28,7 @@
 //         other people's arrows even where another window covers FL).
 // Logs to %TEMP%\flim_engine.log.
 
+#include <time.h>
 #include <windows.h>
 #include <winhttp.h>
 #include <stdio.h>
@@ -1580,7 +1581,7 @@ static gridrefresh_t g_gridRefresh;
 // often needs the message loop to run between load and the next call).
 enum { T_PARAM, T_SNAP, T_LOAD, T_ADDCH, T_DELCH, T_STRUCT, T_FULL, T_ORDER, T_FXCLEAR, T_FXSYNC,
        T_NOTESNAP, T_NOTES, T_NOTESYNC, T_PROJLOAD, T_PROJDONE, T_PROJSNAP, T_MIXTRACKS, T_KEEPCOPY, T_SENDBACK, T_MOMENT,
-       T_CLIPSNAP, T_CLIPS, T_UNITREVERT, T_HINT, T_METASNAP, T_META, T_PATOP, T_BACKUP };
+       T_CLIPSNAP, T_CLIPS, T_UNITREVERT, T_HINT, T_METASNAP, T_META, T_PATOP, T_BACKUP, T_TAKEOVER };
 enum { U_CH, U_FX };
 enum { SNAP_BASELINE, SNAP_IF_DIFF, SNAP_FORCE, SNAP_ADD, SNAP_COLLECT };
 #define QCAP 16384
@@ -3762,6 +3763,54 @@ static void redraw_editors(void) {
     if (g_mainForm) EnumChildWindows(g_mainForm, redraw_cb, 0);
 }
 
+// An editor the remote op opens is closed again by wguard_pass, but it would flash on screen first. So it gets
+// an empty window region on its way to being shown: visible to FL and to us, with nothing of it drawn. Delphi
+// reuses these forms, so the region must come off again, or the user's next open would show nothing.
+#define WG_HIDE_MAX  16
+static HHOOK g_wgHook = NULL;
+static HWND  g_wgHidden[WG_HIDE_MAX];
+static int   g_wgHiddenN = 0;
+
+static int snap_index(HWND h);
+
+static void wg_hide(HWND h) {
+    RECT r;
+    HRGN rgn;
+    if (g_wgHiddenN >= WG_HIDE_MAX || !IsChild(g_mainForm, h) || !wnd_class_is(h, "TPluginForm") || snap_index(h) >= 0) return;
+    if (g_lastInput && (LONG)(g_lastInput - g_wsnap.at) > 0) return;   // the user is opening it
+    if (GetWindowRgnBox(h, &r) != ERROR) return;                       // a shape of its own, or hidden already
+    rgn = CreateRectRgn(0, 0, 0, 0);
+    g_wgHidden[g_wgHiddenN++] = h;
+    if (!SetWindowRgn(h, rgn, FALSE)) { DeleteObject(rgn); g_wgHiddenN--; }
+}
+
+static void wg_unhide(HWND h) {
+    int i;
+    for (i = 0; i < g_wgHiddenN; i++)
+        if (g_wgHidden[i] == h) {
+            g_wgHidden[i] = g_wgHidden[--g_wgHiddenN];
+            if (IsWindow(h)) SetWindowRgn(h, NULL, TRUE);
+            return;
+        }
+}
+
+// Delphi shows a form with either ShowWindow or SetWindowPos; both are caught before the window is on screen.
+static LRESULT CALLBACK wg_show_hook(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION) {
+        const CWPSTRUCT *m = (const CWPSTRUCT *)lp;
+        if ((m->message == WM_SHOWWINDOW && m->wParam) ||
+            (m->message == WM_WINDOWPOSCHANGING && (((const WINDOWPOS *)m->lParam)->flags & SWP_SHOWWINDOW)))
+            wg_hide(m->hwnd);
+    }
+    return CallNextHookEx(NULL, code, wp, lp);
+}
+
+static void wguard_end(void) {
+    g_wguardUntil = 0;
+    if (g_wgHook) { UnhookWindowsHookEx(g_wgHook); g_wgHook = NULL; }
+    while (g_wgHiddenN) wg_unhide(g_wgHidden[0]);
+}
+
 static void wguard_begin(void) {
     DWORD now = GetTickCount();
     if (now < g_wguardUntil) { g_wguardUntil = now + WG_GUARD_MS; return; }   // extend, keep first snapshot
@@ -3777,6 +3826,7 @@ static void wguard_begin(void) {
     g_wsnap.focus = GetFocus();
     g_wsnap.at = now;
     g_wguardUntil = now + WG_GUARD_MS;
+    if (!g_wgHook) g_wgHook = SetWindowsHookExW(WH_CALLWNDPROC, wg_show_hook, NULL, GetCurrentThreadId());
 }
 
 static int snap_index(HWND h) {
@@ -3788,8 +3838,8 @@ static int snap_index(HWND h) {
 static void wguard_pass(void) {
     DWORD now = GetTickCount();
     HwndList L; int i, j, changedOrder = 0;
-    if (!g_wguardUntil || now >= g_wguardUntil) { g_wguardUntil = 0; return; }
-    if (g_lastInput && (LONG)(g_lastInput - g_wsnap.at) > 0) { g_wguardUntil = 0; return; }  // user took over
+    if (!g_wguardUntil || now >= g_wguardUntil) { wguard_end(); return; }
+    if (g_lastInput && (LONG)(g_lastInput - g_wsnap.at) > 0) { wguard_end(); return; }  // user took over
     visible_forms(&L);
     // windows that newly appeared: a replaced plugin's editor takes over its old
     // window's place; anything else the remote op opened gets closed again
@@ -3803,9 +3853,11 @@ static void wguard_pass(void) {
             RECT r = g_wsnap.w[heir].r;
             SetWindowPos(h, NULL, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             g_wsnap.w[heir].h = h;            // it now stands in for the old one
+            wg_unhide(h);
             logmsg("WINDOW kept replaced plugin editor in place");
         } else {
             SendMessageW(h, WM_CLOSE, 0, 0);  // same as the user closing it
+            if (!IsWindowVisible(h)) wg_unhide(h);
             logmsg("WINDOW closed editor opened by a remote op");
         }
     }
@@ -4287,7 +4339,7 @@ static void bar_layout(void) {
 // It answers on its stdout: server address, session password, owner key, invite link, "end".
 static volatile LONG g_attaching = 0;
 static char g_selfAddr[64], g_selfPw[64], g_selfOwner[64];       // our own server once it runs: Host goes back to it
-static char g_attach[4][1100];                                   // the answer, for the main thread
+static char g_attach[5][1100];                                   // the answer, for the main thread
 
 typedef struct { HANDLE out; int host; } Attach;
 
@@ -4296,6 +4348,45 @@ static void net_self_host(void) {
     flimcfg_get(L"notes_mode", wm, 16);
     InterlockedExchange(&g_hostMerge, wcscmp(wm, L"merge") == 0);
     net_connect(g_selfAddr, g_selfPw, 1, g_selfOwner);
+}
+
+static char  g_peersJson[4096];        // last welcome/presence message (id -> name for hints)
+// ---- host takeover: see the launcher's easyhost.h for what a spare is ----
+static char g_spare[200];              // from the host: how to carry on without them
+static char g_gaveAway[200];           // we hosted, and left friends behind with this spare
+
+static int spare_ok(const char *s) {
+    int i, n;
+    for (i = 0; i < 64; i++) if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+    if (s[64] != ':') return 0;
+    for (i = 65; i < 65 + 52; i++) if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '2' && s[i] <= '7'))) return 0;
+    if (s[i++] != ':') return 0;
+    for (n = 0; s[i + n] && n <= 32; n++) if (!isalnum((unsigned char)s[i + n])) return 0;
+    return n >= 8 && n <= 32;
+}
+
+// The first friend in the list (joining order) takes over; everyone works that out from the same list.
+// FL 2026 friends can't.
+static int first_member_is(const char *peers, const char *me) {
+    const char *list = strstr(peers, "\"peers\":["), *m, *p, *id = NULL;
+    char want[96];
+    for (m = list; m && (m = strstr(m, "\"role\":\"member\"")) != NULL && !strncmp(m + 15, ",\"fl26\":true", 12); m += 15) {}
+    if (!m) return 0;
+    for (p = list; (p = strstr(p, "\"id\":\"")) != NULL && p < m; p += 6) id = p + 6;
+    sprintf_s(want, sizeof(want), "%s\"", me);
+    return id && strncmp(id, want, strlen(want)) == 0;
+}
+
+// Host: a friend is here, give them the spare. Remember where to look if we disappear.
+static void spare_send(void) {
+    char s[200], m[300];
+    wchar_t saved[128];
+    DWORD n = GetEnvironmentVariableA("FLIM_SPARE", s, sizeof(s));
+    if (!n || n >= sizeof(s) || !spare_ok(s) || !strstr(g_peersJson, "\"role\":\"member\"")) return;
+    sprintf_s(m, sizeof(m), "{\"t\":\"op\",\"op\":{\"kind\":\"spare\",\"s\":\"%s\"}}", s);
+    ws_send(m);
+    swprintf_s(saved, 128, L"%.52S:%S:%llu", s + 65, s + 118, (unsigned long long)time(NULL));
+    flimcfg_set(L"rejoin", saved);
 }
 
 static DWORD WINAPI attach_thread(LPVOID p) {
@@ -4311,18 +4402,20 @@ static DWORD WINAPI attach_thread(LPVOID p) {
         buf[used] = 0;
     }
     CloseHandle(a.out);
-    for (s = buf, i = 0; i < 4 && (nl = strchr(s, '\n')) != NULL; i++, s = nl + 1) {
+    for (s = buf, i = 0; i < 5 && (nl = strchr(s, '\n')) != NULL; i++, s = nl + 1) {
         *nl = 0;
         strncpy_s(g_attach[i], sizeof(g_attach[i]), s, _TRUNCATE);
     }
-    if (i == 4 && !strncmp(s, "end", 3)) PostMessageW(g_netBar, WM_FLIM_ATTACHED, a.host, 0);
+    if (i == 5 && !strncmp(s, "end", 3)) PostMessageW(g_netBar, WM_FLIM_ATTACHED, a.host, 0);
     else net_status(NET_OFF, "Not connected");                   // the app has said why
     SecureZeroMemory(buf, sizeof(buf));
     InterlockedExchange(&g_attaching, 0);
     return 0;
 }
 
+// how: 0 join an invite, 1 host, 2 take over from the host, 3 join whoever took over
 static void attach_start(int host) {
+    static const wchar_t *const HOW[] = { L"--join", L"--host", L"--takeover", L"--follow" };
     wchar_t app[MAX_PATH], cmd[MAX_PATH + 64], *s;
     SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
     STARTUPINFOW si;
@@ -4333,7 +4426,8 @@ static void attach_start(int host) {
     GetModuleFileNameW(g_hinst, app, MAX_PATH);
     if ((s = wcsrchr(app, L'\\')) != NULL) s[1] = 0;
     wcscat_s(app, MAX_PATH, L"bimba-multiplayer.exe");
-    swprintf_s(cmd, MAX_PATH + 64, L"\"%s\" --attach %lu %s", app, GetCurrentProcessId(), host ? L"--host" : L"--join");
+    swprintf_s(cmd, MAX_PATH + 64, L"\"%s\" --attach %lu %s", app, GetCurrentProcessId(), HOW[host]);
+    if (host >= 2) SetEnvironmentVariableA("FLIM_SPARE_USE", g_gaveAway[0] ? g_gaveAway : g_spare);
     if (!CreatePipe(&rd, &wr, &sa, 0)) { InterlockedExchange(&g_attaching, 0); return; }
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     memset(&si, 0, sizeof(si));
@@ -4345,9 +4439,12 @@ static void attach_start(int host) {
         InterlockedExchange(&g_attaching, 0);
         return;
     }
+    SetEnvironmentVariableA("FLIM_SPARE_USE", NULL);
+    SetEnvironmentVariableA("FLIM_OLD", NULL);
+    SetEnvironmentVariableA("FLIM_OLD_PW", NULL);
     AllowSetForegroundWindow(pi.dwProcessId);
     CloseHandle(wr); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    net_status(NET_OFF, host ? "Starting your session..." : "Finding your friend...");
+    net_status(NET_OFF, host == 1 || host == 2 ? "Starting your session..." : "Finding your friend...");
     a = (Attach *)malloc(sizeof(*a));
     a->out = rd; a->host = host;
     if ((th = CreateThread(NULL, 0, attach_thread, a, 0, NULL)) != NULL) CloseHandle(th);
@@ -4356,8 +4453,10 @@ static void attach_start(int host) {
 // Main thread: the answer is in g_attach.
 static void attach_done(int host) {
     if (!bar_host_shown()) return;                               // something else connected meanwhile
-    if (host) {
+    g_gaveAway[0] = 0;
+    if ((host == 1 || host == 2) && g_attach[2][0]) {            // with an owner key we serve; without, a friend does and we join
         wchar_t inv[1100];
+        SetEnvironmentVariableA("FLIM_SPARE", g_attach[4][0] ? g_attach[4] : NULL);
         strncpy_s(g_selfAddr, sizeof(g_selfAddr), g_attach[0], _TRUNCATE);
         strncpy_s(g_selfPw, sizeof(g_selfPw), g_attach[1], _TRUNCATE);
         strncpy_s(g_selfOwner, sizeof(g_selfOwner), g_attach[2], _TRUNCATE);
@@ -4413,8 +4512,13 @@ static void bar_clicked(HWND h) {
     if (st == NET_ON || st == NET_CONNECTING) {
         if (skin_box(owner, L"Disconnect from the Bimba-Multiplayer session?\n\n"
                      L"Your FL project stays as it is; nothing is synced until you connect again.",
-                     L"Bimba-Multiplayer", MB_YESNO | MB_ICONQUESTION) == IDYES)
+                     L"Bimba-Multiplayer", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            char s[200];
+            DWORD n = GetEnvironmentVariableA("FLIM_SPARE", s, sizeof(s));
+            if (g_hosting && n && n < sizeof(s) && spare_ok(s) && strstr(g_peersJson, "\"role\":\"member\""))
+                strcpy_s(g_gaveAway, sizeof(g_gaveAway), s);      // they carry on; Host brings us back to them
             net_disconnect();
+        }
         return;
     }
     attach_start(0);
@@ -4422,8 +4526,18 @@ static void bar_clicked(HWND h) {
 
 static void host_clicked(void) {
     if (!bar_host_shown() || g_attaching) return;
-    if (g_selfAddr[0]) net_self_host();
+    if (g_gaveAway[0]) attach_start(3);                          // a friend has our session now
+    else if (g_selfAddr[0]) net_self_host();
     else attach_start(1);
+}
+
+// The button can sit on FL's own icons on a small screen: right-click hides it, Ctrl+Alt+B brings it back.
+static int g_barOff = 0;
+static void bar_set_off(int off) {
+    g_barOff = off;
+    flimcfg_set(L"hide_button", off ? L"1" : NULL);
+    if (g_netBar) ShowWindow(g_netBar, off ? SW_HIDE : SW_SHOWNA);
+    fl_hint(off ? "Bimba-Multiplayer button hidden. Ctrl+Alt+B shows it again." : "Bimba-Multiplayer button shown.");
 }
 
 static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -4507,6 +4621,14 @@ static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSELEAVE: g_btnHover = 0; bar_animate(h); return 0;
+    case WM_RBUTTONUP: {
+        HMENU menu = CreatePopupMenu();
+        POINT p; GetCursorPos(&p);
+        AppendMenuW(menu, MF_STRING, 1, L"Hide this button\tCtrl+Alt+B");
+        if (TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, h, NULL) == 1) bar_set_off(1);
+        DestroyMenu(menu);
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
         int x = (short)LOWORD(lp), b = bar_btn_at(x);
         if (b) { g_btnDown = b; SetCapture(h); InvalidateRect(h, NULL, FALSE); }
@@ -4568,6 +4690,12 @@ static void ui_create(void) {
     g_netBar = CreateWindowExW(0, L"FlimNetBar", L"Bimba-Multiplayer", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                                0, 0, 1, 1, row, NULL, g_hinst, NULL);
     if (!g_netBar) { logmsg("UI: CreateWindow failed %lu", GetLastError()); return; }
+    {
+        wchar_t off[4];
+        flimcfg_get(L"hide_button", off, 4);
+        g_barOff = off[0] == L'1';
+        if (g_barOff) ShowWindow(g_netBar, SW_HIDE);
+    }
     bar_layout();
     SetTimer(g_netBar, 1, 1000, NULL);       // follow FL's window resizes
     SetTimer(g_netBar, CUR_TIMER, CUR_TIMER_MS, NULL);   // other people's arrows follow our scroll / zoom
@@ -5495,7 +5623,6 @@ typedef struct {
 static ULock g_ulocks[ULOCK_MAX];
 static int   g_nulocks = 0;
 static CRITICAL_SECTION g_ulockLock;   // also guards the last/pending state buffers below
-static char  g_peersJson[4096];        // last welcome/presence message (id -> name for hints)
 
 // Last agreed state per unit (what a revert restores) and our sent-but-unconfirmed state.
 typedef struct { unsigned char *d; unsigned n; int known; } UState;
@@ -5967,7 +6094,7 @@ static void on_focus(const char *m) {
     for (w += 5; *w && *w != '"' && o < (int)sizeof(where) - 1; w++) {
         if (*w == '\\' && w[1]) {
             w++;
-            if (*w == 'u') { w += 4; continue; }             // json_esc only escapes control characters this way
+            if (*w == 'u') { for (i = 0; i < 4 && w[1]; i++) w++; continue; }   // json_esc only escapes control characters this way
         }
         where[o++] = *w;
     }
@@ -7058,6 +7185,7 @@ static void run_task_inner(const QItem *it) {
     case T_PROJLOAD: do_projload(it); free(it->path); break;
     case T_PROJDONE: do_projdone(); break;
     case T_PROJSNAP: do_projsnap(); break;
+    case T_TAKEOVER: attach_start(it->a); break;
     case T_MIXTRACKS: do_mixtracks(); break;
     case T_KEEPCOPY: do_keepcopy(); break;
     case T_MOMENT: do_moment(it->a); break;
@@ -7087,7 +7215,7 @@ static void drain_queue_mainthread(void) {
         it = g_q[g_qh]; g_qh = (g_qh + 1) % QCAP;
         LeaveCriticalSection(&g_qLock);
 
-        if (g_projBusy && it.type != T_PROJLOAD && it.type != T_PROJDONE && it.type != T_PROJSNAP && it.type != T_SENDBACK) {
+        if (g_projBusy && it.type != T_TAKEOVER && it.type != T_PROJLOAD && it.type != T_PROJDONE && it.type != T_PROJSNAP && it.type != T_SENDBACK) {
             if (it.type == T_LOAD) { Unit *u = unit_ptr(it.unit, it.a, it.b); if (u) u->suppressUntil = GetTickCount(); }
             if (it.type == T_LOAD || it.type == T_ADDCH) { if (it.path) { DeleteFileA(it.path); free(it.path); } }
             else if (it.type == T_UNITREVERT || it.type == T_PROJLOAD || it.type == T_HINT || it.type == T_META || it.type == T_PATOP) free(it.path);
@@ -7095,6 +7223,8 @@ static void drain_queue_mainthread(void) {
             continue;
         }
 
+        // before it runs: if FL freezes inside, this is the last line
+        logmsg("TASK type=%d unit=%d %d/%d id=0x%08x", it.type, it.unit, it.a, it.b, it.id);
         if (it.type != T_PARAM) {
             DWORD t0 = GetTickCount();
             run_task(&it);
@@ -7128,6 +7258,10 @@ static void drain_queue_mainthread(void) {
 static LRESULT CALLBACK getMsgHook(int code, WPARAM wp, LPARAM lp) {
     if (code >= 0 && lp) {
         const MSG *msg = (const MSG *)lp;
+        // PM_REMOVE: a message only peeked at comes by again; bit 30: a held key repeats
+        if (wp == PM_REMOVE && (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) && msg->wParam == 'B' &&
+            !(msg->lParam & (1 << 30)) && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0)
+            bar_set_off(!g_barOff);
         switch (msg->message) {
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_KEYDOWN:
             g_focusHwnd = msg->hwnd;
@@ -7896,7 +8030,13 @@ static void handle_msg(const char *m) {
         }
     } else if (strstr(m, "\"t\":\"op\"") && strstr(m, "\"kind\":\"state.full\"")) {
         if (!g_isLeader) apply_full_state(m);
+    } else if (strstr(m, "\"t\":\"op\"") && strstr(m, "\"kind\":\"spare\"")) {
+        const char *s = strstr(m, "\"s\":\"");
+        char got[200];
+        if (!g_hosting && s && (strncpy_s(got, sizeof(got), s + 5, _TRUNCATE), strtok_s(got, "\"", &path)) && spare_ok(got))
+            strcpy_s(g_spare, sizeof(g_spare), got);
     } else if (strstr(m, "\"t\":\"welcome\"")) {
+        g_spare[0] = 0;
         strncpy_s(g_peersJson, sizeof(g_peersJson), m, _TRUNCATE);
         logmsg("server: %.300s", m);
         // our own role is the first "role" field; later ones belong to the peers list
@@ -7959,6 +8099,7 @@ static void handle_msg(const char *m) {
         InterlockedExchange(&g_focusResend, 1);           // a newcomer: tell them where we are
         logmsg("server: %.300s", m);
         net_show_connected(m);
+        if (g_hosting && g_isLeader) spare_send();
     } else if (strstr(m, "\"t\":\"error\"")) {
         logmsg("server: %.300s", m);
         net_server_error(m);
@@ -7966,7 +8107,7 @@ static void handle_msg(const char *m) {
         logmsg("server: %.300s", m);
         slog("the host left");
         strcpy_s(g_netErr, sizeof(g_netErr), "The host left: session ended");
-        net_alert("The host left: the session ended.");
+        if (!g_spare[0]) net_alert("The host left: the session ended.");
     }
 }
 
@@ -9223,6 +9364,12 @@ static DWORD WINAPI netThread(LPVOID p) {
     LeaveCriticalSection(&g_sendLock);
     samples_disconnected();
     if (r->gen == g_netGen) {
+        // gone without us asking, and not for time or cooldown: carry the session on
+        int carry = !r->host && g_spare[0] && (!g_netErr[0] || strstr(g_netErr, "host left"))
+                  ? (first_member_is(g_peersJson, g_myId) ? 2 : 3) : 0;
+        int lost = carry && !g_netErr[0];       // no word from the host: maybe only our own connection dropped
+        SetEnvironmentVariableA("FLIM_OLD", lost ? r->url : NULL);
+        SetEnvironmentVariableA("FLIM_OLD_PW", lost ? r->pw : NULL);
         net_reset();
         if (g_netErr[0]) net_status(NET_ERR, "%s", g_netErr);
         else net_status(NET_ERR, "Connection to %s lost", u.shown);
@@ -9231,6 +9378,7 @@ static DWORD WINAPI netThread(LPVOID p) {
             g_hostName[0] = 0;
             enqueue_unit(T_KEEPCOPY, 0, 0, 0, 0, NULL);
         }
+        if (carry) enqueue_unit(T_TAKEOVER, 0, carry, 0, 0, NULL);
     }
     net_close_handles(&c);
 done:

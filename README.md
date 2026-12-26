@@ -30,6 +30,8 @@ Some antivirus programs may flag it: see [why, and how to check it yourself](#an
 - **First time joining:** copy their invite, click *Add <name> and join*. They are saved as your friend.
 - **After that:** click *Join <name>* while they are hosting.
 - The host gets a popup for each new person. *Settings* can let friends in without asking.
+- **Host gone?** (versions after v26.12.25.2208) If their FL closes or crashes, the first friend takes over and the others follow. When the host is
+  back and hosts again, they join that friend. New, FL 2024 / 2025 only, not tried in a live FL yet.
 
 No port forwarding and no server to run: the PCs connect directly, encrypted, or through n0's relays when they can't.
 
@@ -88,6 +90,16 @@ A scan is not a guarantee, and verdicts can change after a release.
 Windows, MSVC Build Tools and Node.js. `client\build.bat` (FL 2026), `fl2025\client\build.bat` (FL 2024 and 2025),
 then `py fl2025\package.py`. To sign your own updates, delete `fl2025/client/launcher/update_key.h` before building.
 More: [client](client/README.md), [fl2025](fl2025/README.md), [releasing](RELEASING.md).
+
+## Help make it better
+
+Have an AI agent (Claude Code, Codex, ...)? Paste it this, in an empty folder:
+
+```
+Clone https://github.com/2cey/bimba-mp, read its AGENTS.md, then help make Bimba-Multiplayer better: pick a task from it, test what you change, and open a pull request.
+```
+
+More FL Studio versions, crash fixes and plugin testing help the most: see [AGENTS.md](AGENTS.md).
 
 ## Credits
 

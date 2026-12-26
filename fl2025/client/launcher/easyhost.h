@@ -220,6 +220,63 @@ static int tool_path(const wchar_t *here, const wchar_t *name, wchar_t *out) {
     return GetFileAttributesW(out) != INVALID_FILE_ATTRIBUTES;
 }
 
+// ---- host takeover ----
+// A spare is "<secret: 64 hex>:<key: 52>:<password>", made new for each session and sent to the friends. If the
+// host is gone, one friend serves under that secret; the others, and the host once back, find them at <key>.
+static int spare_ok(const wchar_t *s) {
+    int i, n;
+    for (i = 0; i < 64; i++) if (!((s[i] >= L'0' && s[i] <= L'9') || (s[i] >= L'a' && s[i] <= L'f'))) return 0;
+    if (s[64] != L':') return 0;
+    for (i = 65; i < 65 + KEY_LEN; i++) if (!((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'2' && s[i] <= L'7'))) return 0;
+    if (s[i++] != L':') return 0;
+    for (n = 0; s[i + n] && n <= 32; n++) if (!(iswascii(s[i + n]) && iswalnum(s[i + n]))) return 0;
+    return n >= 8 && n <= 32;
+}
+
+// The key that belongs to a new secret: dumbpipe prints it when it starts listening.
+static int make_spare(const wchar_t *here, const wchar_t *dp, wchar_t *spare, int cap) {
+    wchar_t secret[65], pw[25], cmd[1024], ticket[TICKET_MAX];
+    unsigned char r[32];
+    HANDLE job, err = NULL;
+    int i, ok = 0;
+    if (BCryptGenRandom(NULL, r, sizeof(r), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return 0;
+    for (i = 0; i < 32; i++) swprintf_s(secret + 2 * i, 3, L"%02x", r[i]);
+    random_key(pw, 24);
+    job = child_job();
+    swprintf_s(cmd, 1024, L"\"%s\" listen-tcp --host 127.0.0.1:%d", dp, free_port());
+    SetEnvironmentVariableW(L"IROH_SECRET", secret);
+    if (run_hidden(job, cmd, here, &err)) {
+        ok = read_ticket(err, ticket, TICKET_MAX, 45000) && wcslen(ticket) >= 9 + KEY_LEN;
+        CloseHandle(err);
+    }
+    SetEnvironmentVariableW(L"IROH_SECRET", NULL);
+    CloseHandle(job);                                        // ends that listener
+    if (ok) swprintf_s(spare, cap, L"%s:%.52s:%s", secret, ticket + 9, pw);
+    return ok && spare_ok(spare);
+}
+
+static int join_start_easy(const wchar_t *here, const wchar_t *ticket, const wchar_t *pw, int update, const wchar_t *friendName,
+                           wchar_t *why, int whycap);
+static int g_rejoined = 0;             // Host was pressed, but a friend has the session now: we joined them
+
+// The host comes back: the engine saved "<key>:<password>:<when>" once a friend had the spare.
+static int rejoin(const wchar_t *here) {
+    wchar_t saved[128], ticket[TICKET_MAX], why[256], *pw, *when;
+    flimcfg_get(L"rejoin", saved, 128);
+    if (wcslen(saved) < KEY_LEN + 2 || saved[KEY_LEN] != L':') return 0;
+    saved[KEY_LEN] = 0;
+    pw = saved + KEY_LEN + 1;
+    if (!(when = wcschr(pw, L':'))) return 0;
+    *when++ = 0;
+    if (wcsspn(saved, L"abcdefghijklmnopqrstuvwxyz234567") != KEY_LEN) return 0;
+    unsigned long long age = (unsigned long long)time(NULL) - _wcstoui64(when, NULL, 10);
+    if (age > 12 * 3600) return 0;
+    swprintf_s(ticket, TICKET_MAX, L"endpointa%saa", saved);
+    if (join_start_easy(here, ticket, pw, 0, L"The new host", why, 256) == 1) return 1;
+    if (age > 600) flimcfg_set(L"rejoin", NULL);             // nobody took over (young: they may still be starting)
+    return 0;
+}
+
 // Starts server + dumbpipe and sets the engine's environment. `invite` stays empty if dumbpipe didn't come up.
 static wchar_t g_askDir[MAX_PATH];     // where the server asks who to let in ("" = everyone with the invite)
 
@@ -229,7 +286,18 @@ static int host_start_easy(const wchar_t *here, wchar_t *invite, int cap, wchar_
     HANDLE job, err = NULL;
     WSADATA wd;
     int port;
+    wchar_t spare[200] = L"", use[200] = L"";
     invite[0] = 0;
+    GetEnvironmentVariableW(L"FLIM_SPARE_USE", use, 200);     // taking over from a host who is gone
+    SetEnvironmentVariableW(L"FLIM_SPARE_USE", NULL);
+    SetEnvironmentVariableW(L"FLIM_SPARE", NULL);
+    if (use[0] && !spare_ok(use)) { swprintf_s(why, whycap, L"Couldn't take over the session."); return 0; }
+    g_rejoined = 0;
+    if (!use[0] && rejoin(here)) {
+        SetEnvironmentVariableW(L"FLIM_OWNER_KEY", NULL);
+        g_rejoined = 1;
+        return 1;
+    }
     if (!tool_path(here, L"node.exe", node) && !SearchPathW(NULL, L"node.exe", NULL, MAX_PATH, node, NULL)) {
         swprintf_s(why, whycap, L"Hosting needs Node.js (node.exe) on this PC. Get it from nodejs.org."); return 0;
     }
@@ -239,6 +307,10 @@ static int host_start_easy(const wchar_t *here, wchar_t *invite, int cap, wchar_
     port = free_port();
     random_key(owner, 24);
     host_identity(secret, pw);
+    if (use[0]) {                                              // serve under the spare the friends know
+        wcsncpy_s(secret, 65, use, 64);
+        wcscpy_s(pw, 33, use + 65 + KEY_LEN + 1);
+    }
     if (GetEnvironmentVariableW(L"FLIM_NAME", me, 128) == 0) flimcfg_get(L"name", me, 128);
     SetEnvironmentVariableW(L"FLIM_LOG_NAME", NULL);
     job = child_job();
@@ -254,7 +326,7 @@ static int host_start_easy(const wchar_t *here, wchar_t *invite, int cap, wchar_
         wchar_t open[8], tmp[MAX_PATH];
         flimcfg_get(L"open_door", open, 8);
         GetTempPathW(MAX_PATH, tmp);
-        if (open[0] != L'1') {
+        if (open[0] != L'1' && !use[0]) {                     // taking over: only friends already in have the password
             swprintf_s(g_askDir, MAX_PATH, L"%sbimba-ask-%lu", tmp, GetCurrentProcessId());
             CreateDirectoryW(g_askDir, NULL);
             SetEnvironmentVariableW(L"FLIM_ASK_DIR", g_askDir);
@@ -278,7 +350,9 @@ static int host_start_easy(const wchar_t *here, wchar_t *invite, int cap, wchar_
                 SetEnvironmentVariableW(L"FLIM_INVITE", invite);   // for the engine's popup
             CloseHandle(CreateThread(NULL, 0, drain_pipe, err, 0, NULL));
         }
+        if (make_spare(here, dp, spare, 200)) SetEnvironmentVariableW(L"FLIM_SPARE", spare);
     }
+    if (use[0] && !invite[0]) { swprintf_s(why, whycap, L"Couldn't take over: no internet connection."); return 0; }
 
     swprintf_s(addr, 32, L"127.0.0.1:%d", port);
     SetEnvironmentVariableW(L"FLIM_AUTOCONNECT", addr);

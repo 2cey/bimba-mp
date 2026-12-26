@@ -17,6 +17,7 @@ export interface PeerInfo {
   id: string;
   name: string;
   role: Role;
+  fl26?: boolean; // the FL 2026 app: it can't take over from a host
 }
 
 // A unit key identifies the lockable edit atom (see docs/NETWORKING.md).

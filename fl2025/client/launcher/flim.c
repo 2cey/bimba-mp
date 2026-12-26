@@ -373,9 +373,41 @@ static DWORD WINAPI watch_thread(LPVOID p) {
     return (DWORD)update_watch(w->fl, g_joinPort, w->here, 60000, update_arrived);
 }
 
-// --attach <FL's pid> --host | --join: the toolbar inside FL asks for a session. Set up what a launch would, tell
+// --takeover / --follow: the host is gone. This PC serves the session now, or joins the friend who does.
+static int follow_start(const wchar_t *here, wchar_t *why, int whycap) {
+    wchar_t use[200] = L"", ticket[TICKET_MAX];
+    DWORD t0;
+    GetEnvironmentVariableW(L"FLIM_SPARE_USE", use, 200);
+    SetEnvironmentVariableW(L"FLIM_SPARE_USE", NULL);
+    if (!spare_ok(use)) { swprintf_s(why, whycap, L"Couldn't follow the session."); return 0; }
+    swprintf_s(ticket, TICKET_MAX, L"endpointa%.52saa", use + 65);
+    if (join_start_easy(here, ticket, use + 65 + KEY_LEN + 1, 0, NULL, why, whycap) != 1) return 0;
+    for (t0 = GetTickCount(); !server_answers(g_joinPort); Sleep(2000))
+        if (GetTickCount() - t0 > 90000) { swprintf_s(why, whycap, L"Nobody took over the session."); return 0; }
+    SetEnvironmentVariableW(L"FLIM_OWNER_KEY", NULL);
+    return 1;
+}
+
+// Only our own connection dropped, and the host still answers: go back to them instead of taking over.
+static int still_there(void) {
+    wchar_t old[96] = L"", pw[64] = L"", *colon;
+    WSADATA wd;
+    GetEnvironmentVariableW(L"FLIM_OLD", old, 96);
+    GetEnvironmentVariableW(L"FLIM_OLD_PW", pw, 64);
+    SetEnvironmentVariableW(L"FLIM_OLD", NULL);
+    SetEnvironmentVariableW(L"FLIM_OLD_PW", NULL);
+    if (wcsncmp(old, L"127.0.0.1:", 10) || !(colon = wcschr(old, L':'))) return 0;
+    WSAStartup(MAKEWORD(2, 2), &wd);
+    if (!server_answers(_wtoi(colon + 1))) return 0;
+    SetEnvironmentVariableW(L"FLIM_AUTOCONNECT", old);
+    SetEnvironmentVariableW(L"FLIM_PASSWORD", pw);
+    SetEnvironmentVariableW(L"FLIM_OWNER_KEY", NULL);
+    return 1;
+}
+
+// --attach <FL's pid> --host | --join | --takeover | --follow: the toolbar inside FL asks for a session. Set up what a launch would, tell
 // the engine on stdout where to connect, then stay with the session window until that FL closes.
-static int attach(HINSTANCE inst, const wchar_t *here, DWORD pid, int host) {
+static int attach(HINSTANCE inst, const wchar_t *here, DWORD pid, int host, int follow) {
     static SessionView view;
     static wchar_t link[TICKET_MAX], invite[1024];
     wchar_t pw[64], from[FLIM_NAME_MAX + 1] = L"", why[256] = L"", var[1100];
@@ -384,11 +416,15 @@ static int attach(HINSTANCE inst, const wchar_t *here, DWORD pid, int host) {
     char answer[4096];
     int i, n = 0;
     DWORD wrote;
+    int back;
     if (!fl) return 1;
     SetHandleInformation(out, HANDLE_FLAG_INHERIT, 0);          // not for the server or dumbpipe
-    if (host) {
+    if ((back = still_there()) != 0) host = 0;
+    else if (follow) {
+        if (!follow_start(here, why, 256)) { fail_box(NULL, L"%s", why); return 1; }
+    } else if (host) {
         if (!host_start_easy(here, invite, 1024, why, 256)) { fail_box(NULL, L"%s", why); return 1; }
-        ask_watch();
+        if (g_rejoined) host = 0; else ask_watch();
     } else {
         if (!clipboard_invite(link, TICKET_MAX, pw, 64, from)) {
             fail_box(NULL, L"Copy your friend's whole invite link first, then press Join in FL again.");
@@ -405,13 +441,19 @@ static int attach(HINSTANCE inst, const wchar_t *here, DWORD pid, int host) {
         n += WideCharToMultiByte(CP_UTF8, 0, var, -1, answer + n, (int)sizeof(answer) - n, NULL, NULL);
         answer[n - 1] = '\n';
     }
+    var[0] = 0;
+    if (host) GetEnvironmentVariableW(L"FLIM_SPARE", var, 1100);
+    n += WideCharToMultiByte(CP_UTF8, 0, var, -1, answer + n, (int)sizeof(answer) - n, NULL, NULL);
+    answer[n - 1] = '\n';
     memcpy(answer + n, "end\n", 4);
     if (!WriteFile(out, answer, n + 4, &wrote, NULL)) return 1;
     CloseHandle(out);
     SecureZeroMemory(answer, sizeof(answer));
     view.pid = pid;
     view.copy = clipboard_set;
-    if (!host) swprintf_s(view.head, 160, L"Joined %s.", from[0] ? from : L"a session");
+    if (back) wcscpy_s(view.head, 160, L"Reconnected to the host.");
+    else if (follow || g_rejoined) wcscpy_s(view.head, 160, L"The host left: joined the friend who has the session now.");
+    else if (!host) swprintf_s(view.head, 160, L"Joined %s.", from[0] ? from : L"a session");
     else if (invite[0] && clipboard_set(invite)) {
         view.invite = invite;
         wcscpy_s(view.head, 160, L"Hosting. Your invite link is copied: a new friend clicks it once.");
@@ -452,7 +494,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         GetModuleFileNameW(NULL, here, MAX_PATH);
         if ((slash = wcsrchr(here, L'\\')) != NULL) slash[1] = 0;
-        return attach(inst, here, wcstoul(argv[2], NULL, 10), !wcscmp(argv[3], L"--host"));
+        return attach(inst, here, wcstoul(argv[2], NULL, 10), !wcscmp(argv[3], L"--host") || !wcscmp(argv[3], L"--takeover"),
+                      !wcscmp(argv[3], L"--follow"));
     }
     for (i = 1; i < argc; i++) {
         if (_wcsicmp(argv[i], L"--setup") == 0 || _wcsicmp(argv[i], L"/setup") == 0) setup = 1;
@@ -544,6 +587,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             return 1;
         }
         if (found[sel].v[0] == 26) { fl26_config(dir, name); return join_fl26(here, pw); }    // (only a join gets here)
+        if (pick == PICK_HOST && g_rejoined) pick = PICK_JOIN;    // a friend has the session now: we are a friend
         if (pick == PICK_HOST) ask_watch();
         if (launch(dir, recovered[0] ? recovered : NULL, &fl) != 0 || !fl) return 1;
         static SessionView view;

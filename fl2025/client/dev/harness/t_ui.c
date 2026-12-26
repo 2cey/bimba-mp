@@ -5,6 +5,57 @@ static HWND mk(const wchar_t *cls, const wchar_t *title, HWND parent, int x, int
     return CreateWindowExW(0, cls, title, parent ? WS_CHILD | WS_VISIBLE : WS_POPUP | WS_VISIBLE, x, y, w, h,
                            parent, NULL, GetModuleHandleW(NULL), NULL);
 }
+// a plugin editor as FL has it: closing only hides it, and the form is used again
+static LRESULT CALLBACK form_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE) { ShowWindow(h, SW_HIDE); return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+static int fails_hidden(HWND h) { RECT r; return GetWindowRgnBox(h, &r) != NULLREGION; }
+static int shaped(HWND h) { RECT r; return GetWindowRgnBox(h, &r) != ERROR; }
+
+// editors opened by a remote change are never drawn, and are whole again afterwards
+static int flicker_test(void) {
+    WNDCLASSW wc = { 0 };
+    HWND open, a, b;
+    int bad = 0;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpfnWndProc = form_proc; wc.lpszClassName = L"TPluginForm"; RegisterClassW(&wc);
+    wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"TFruityLoopsMainForm"; RegisterClassW(&wc);
+    g_mainForm = mk(L"TFruityLoopsMainForm", L"", NULL, -30000, -30000, 600, 400);
+    open = mk(L"TPluginForm", L"", g_mainForm, 0, 0, 100, 100);
+    a = mk(L"TPluginForm", L"", g_mainForm, 100, 0, 100, 100); ShowWindow(a, SW_HIDE);
+    b = mk(L"TPluginForm", L"", g_mainForm, 200, 0, 100, 100); ShowWindow(b, SW_HIDE);
+    g_lastInput = 0;
+
+    wguard_begin();
+    ShowWindow(a, SW_SHOWNA);
+    SetWindowPos(b, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    bad += fails_hidden(a) + fails_hidden(b) + shaped(open);
+    wguard_pass();
+    bad += IsWindowVisible(a) + IsWindowVisible(b) + !IsWindowVisible(open) + shaped(a) + shaped(b);
+    wguard_end();
+
+    // the user clicks while the guard is on: what they open is left alone, what was hidden comes back
+    wguard_begin();
+    ShowWindow(a, SW_SHOWNA);
+    g_lastInput = g_wsnap.at + 1;
+    ShowWindow(b, SW_SHOWNA);
+    bad += shaped(b);
+    wguard_pass();
+    bad += shaped(a) + !IsWindowVisible(a) + (g_wgHook != NULL);
+
+    // a replaced editor (the old one gone, a new one in its place) stays, whole
+    ShowWindow(a, SW_HIDE); ShowWindow(b, SW_HIDE); g_lastInput = 0;
+    wguard_begin();
+    ShowWindow(open, SW_HIDE);
+    ShowWindow(a, SW_SHOWNA);
+    wguard_pass();
+    bad += !IsWindowVisible(a) + shaped(a);
+    wguard_end();
+    DestroyWindow(g_mainForm); g_mainForm = NULL;
+    return bad;
+}
+
 static RECT bar_in(HWND row) { RECT b; GetWindowRect(g_netBar, &b); MapWindowPoints(NULL, row, (POINT *)&b, 2); return b; }
 // FL's toolbar is many small panels: fill [from, to) of a row with them
 static void fill(HWND row, int from, int to) { for (; from < to; from += 100) mk(L"TBlock", L"", row, from, 0, min(100, to - from), 41); }
@@ -92,6 +143,39 @@ int main(int argc, char **argv) {
         ok = ok && rack_inserted(mid, 4, was, 3, from) && from[0] == 0 && from[1] == -1 && from[2] == 1 && from[3] == 2;
         ok = ok && !rack_inserted(swapped, 4, was, 3, from) && !rack_inserted(was, 3, was, 3, from);
     }
+    {   // the button can be hidden (laptops): a layout pass leaves it hidden, and the choice is saved
+        wchar_t was[4], now[4];
+        flimcfg_get(L"hide_button", was, 4);                    // this PC's own setting: put back after
+        bar_set_off(1);
+        bar_layout();
+        flimcfg_get(L"hide_button", now, 4);
+        ok = ok && !(GetWindowLongW(g_netBar, GWL_STYLE) & WS_VISIBLE) && now[0] == L'1';
+        bar_set_off(0);
+        flimcfg_get(L"hide_button", now, 4);
+        ok = ok && (GetWindowLongW(g_netBar, GWL_STYLE) & WS_VISIBLE) && !now[0];
+        flimcfg_set(L"hide_button", was[0] ? was : NULL);
+    }
+    {   // host takeover: the first friend in the list serves, the rest follow; only a well-formed spare is kept
+        const char *p = "{\"t\":\"presence\",\"peers\":[{\"id\":\"fl-1\",\"name\":\"h\",\"role\":\"leader\"},"
+                        "{\"id\":\"fl-2\",\"name\":\"a\",\"role\":\"member\"},{\"id\":\"fl-3\",\"name\":\"b\",\"role\":\"member\"}]}";
+        char good[200], m[300];
+        int i;
+        ok = ok && !first_member_is("{\"peers\":[{\"id\":\"a\",\"role\":\"member\",\"fl26\":true},{\"id\":\"b\",\"role\":\"member\"}]}", "a")
+             && first_member_is("{\"peers\":[{\"id\":\"a\",\"role\":\"member\",\"fl26\":true},{\"id\":\"b\",\"role\":\"member\"}]}", "b");
+        ok = ok && first_member_is(p, "fl-2") && !first_member_is(p, "fl-3") && !first_member_is(p, "fl-1") && !first_member_is("", "fl-2");
+        for (i = 0; i < 64; i++) good[i] = 'a';
+        good[64] = ':';
+        for (i = 0; i < 52; i++) good[65 + i] = 'b';
+        strcpy_s(good + 117, sizeof(good) - 117, ":pw345678");
+        ok = ok && spare_ok(good) && !spare_ok("x") && !spare_ok("") ;
+        g_hosting = 0; g_spare[0] = 0;
+        sprintf_s(m, sizeof(m), "{\"t\":\"op\",\"from\":\"fl-1\",\"op\":{\"kind\":\"spare\",\"s\":\"%s\"}}", good);
+        handle_msg(m);
+        ok = ok && !strcmp(g_spare, good);
+        handle_msg("{\"t\":\"op\",\"op\":{\"kind\":\"spare\",\"s\":\"& calc\"}}");
+        ok = ok && !strcmp(g_spare, good);
+    }
+    {   int bad = flicker_test(); if (bad) printf("flicker: %d wrong\n", bad); ok = ok && !bad; }
     printf(ok ? "OK\n" : "FAIL\n");
     return !ok;
 }

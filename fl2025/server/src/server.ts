@@ -311,7 +311,8 @@ function handleInSession(ws: WebSocket, client: Client, session: Session, msg: C
       if (msg.op.kind === "cur") { session.relayOp(client, msg.op); break; } // mouse position: frequent, not an edit
       session.touchLocksOf(client.user.id); // editing keeps the user's locks fresh
       session.relayOp(client, msg.op);
-      console.log(`[${session.code} op] ${client.user.name}: ${JSON.stringify(msg.op).slice(0, 120)}`);
+      // never the spare: it holds a key
+      if (msg.op.kind !== "spare") console.log(`[${session.code} op] ${client.user.name}: ${JSON.stringify(msg.op).slice(0, 120)}`);
       break;
     case "lock_acquire":
       session.acquire(client, msg.key);

@@ -14,6 +14,10 @@ the `out` folders without a reason, and don't change compiler settings without s
 If Microsoft flags a file, report it at <https://www.microsoft.com/en-us/wdsi/filesubmission> ("Software developer")
 and publish that same build once it is cleared.
 
+**Pull requests** go to 2cey/bimba-mp, but each release replaces its source with this repository's. Bring a merged
+one here first (`git apply` of its `.diff`); `release.py` stops if you haven't. Read the code before building it on
+this PC: it runs next to `update-signing.key` and ships to everyone.
+
 `update-signing.key` signs every release: back it up and never share it. Without it installed copies can't be
 updated.
 

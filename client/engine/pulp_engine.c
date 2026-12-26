@@ -6519,7 +6519,7 @@ static void on_focus(const char *m) {
     for (w += 5; *w && *w != '"' && o < (int)sizeof(where) - 1; w++) {
         if (*w == '\\' && w[1]) {
             w++;
-            if (*w == 'u') { w += 4; continue; }             // json_esc only escapes control characters this way
+            if (*w == 'u') { for (i = 0; i < 4 && w[1]; i++) w++; continue; }   // json_esc only escapes control characters this way
         }
         where[o++] = *w;
     }

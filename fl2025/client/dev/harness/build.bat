@@ -9,6 +9,8 @@ cl /nologo /W3 t_ui.c /Fe:t_ui.exe winhttp.lib shell32.lib user32.lib gdi32.lib 
 cl /nologo /W3 t_invite.c /Fe:t_invite.exe user32.lib
 cl /nologo /W3 t_flfind.c /Fe:t_flfind.exe user32.lib
 cl /nologo /W3 t_report.c /Fe:t_report.exe user32.lib
+rem needs the internet: t_takeover.exe ..\..\out\Bimba-Multiplayer\
+cl /nologo /W3 t_takeover.c /Fe:t_takeover.exe winhttp.lib ws2_32.lib shell32.lib user32.lib gdi32.lib bcrypt.lib advapi32.lib ole32.lib
 
 cl /nologo /W3 t_update.c /Fe:t_update.exe
 set DANCER=

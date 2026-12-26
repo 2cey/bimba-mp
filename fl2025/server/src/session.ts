@@ -107,7 +107,7 @@ export class Session {
   }
 
   private peers(): PeerInfo[] {
-    return [...this.clients].map((c) => ({ id: c.user.id, name: c.user.name, role: c.role }));
+    return [...this.clients].map((c) => ({ id: c.user.id, name: c.user.name, role: c.role, ...(c.fl26 ? { fl26: true } : {}) }));
   }
 
   private broadcast(msg: ServerMsg, except?: Client): void {
@@ -171,11 +171,13 @@ export class Session {
         return;
       }
     }
+    // the host's spare (how friends carry on without them): only the host's is passed on
+    if (op.kind === "spare" && from.user.id !== this.leaderId) return;
     this.seq += 1;
     if (from.user.id === this.leaderId && op.kind === "project.load") this.hostFl = flVersion(op.data);
     let other: Op | null | undefined; // the same op for peers on the other FL line (made once, if there are any)
     for (const c of this.clients) {
-      if (c === from) continue;
+      if (c === from || (op.kind === "spare" && c.fl26)) continue; // FL 2026 can't use it and would log it
       let out: Op | null = op;
       if (!c.fl26 !== !from.fl26) {
         if (other === undefined) other = from.fl26 ? this.fromBridge(op) : toFl26(op);
