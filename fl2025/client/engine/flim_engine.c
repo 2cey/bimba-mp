@@ -7607,6 +7607,16 @@ static void render_restore(void) {
     logmsg("RENDER done: %d values put back", n);
 }
 
+// A project load passes through FL's default track count on the way (seen: 18, 127, 18 within 300 ms). Only a count
+// that stays is an added or removed track: acting on the flicker sent the project twice, and the joiner crashed.
+#define MIX_SETTLE_MS 1500
+static int mix_settled(int n, DWORD now) {
+    static int seen;
+    static DWORD since;
+    if (n != seen) { seen = n; since = now; }
+    return now - since >= MIX_SETTLE_MS;
+}
+
 static DWORD WINAPI pollThread(LPVOID p) {
     (void)p;
     DWORD renderedAt = 0;
@@ -7631,10 +7641,11 @@ static DWORD WINAPI pollThread(LPVOID p) {
         if (g_orphan[0] && now - lastKeep >= 30000 && !g_patDepth && !fl_loading()) { enqueue_unit(T_KEEPCOPY, 0, 0, 0, 0, NULL); lastKeep = now; }
         if (now - lastBackup >= BACKUP_MS && !g_patDepth && !fl_loading()) { enqueue_unit(T_BACKUP, 0, 0, 0, 0, NULL); lastBackup = now; }
         if (!g_mixSeen) g_mixSeen = mix_count();
-        if (mix_count() != g_mixSeen && !fl_loading()) {
+        int tracks = mix_count(), settled = mix_settled(tracks, now);
+        if (tracks != g_mixSeen && !fl_loading()) {
             // Values and effects have moved to other tracks: compare nothing until the main thread has re-read it all.
-            enqueue_unit(T_MIXTRACKS, 0, 0, 0, 0, NULL);
-            Sleep(500);
+            if (settled) enqueue_unit(T_MIXTRACKS, 0, 0, 0, 0, NULL);
+            Sleep(settled ? 500 : POLL_MS);
             continue;
         }
         if (chan_list_changed()) {

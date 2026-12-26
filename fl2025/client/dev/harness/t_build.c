@@ -168,6 +168,9 @@ int main(int argc, char **argv) {
         strcpy_s(pi.vst, sizeof(pi.vst), "SomeOtherName"); memcpy(pi.id, "rCaC", 4);   // same plugin, other name
         ok = ok && vst_missing(&pi) == 0;
     }
+    // a mixer track count only passing through is not an added track
+    ok = ok && !mix_settled(18, 100000) && mix_settled(18, 102000) && !mix_settled(127, 102100)
+            && !mix_settled(18, 102200) && !mix_settled(127, 200000) && mix_settled(127, 201500);
     // an open editor window is not a change to a slot; anything else is
     {   // a window is one person's: opening or moving it is not a change, and a friend's state leaves ours alone
         unsigned char x[2][22 + 54 + 2], *rx, *ry;

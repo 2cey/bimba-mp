@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bimba-Multiplayer: work in one FL Studio project together, live</title>
+<meta name="description" content="A free Windows app that lets several people work in one FL Studio project live. Notes, plugins, mixer, playlist and samples stay in sync.">
+<meta property="og:title" content="Bimba-Multiplayer">
+<meta property="og:description" content="Work in one FL Studio project together, live.">
+<meta name="theme-color" content="#0c0714">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="site.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- icons for the demo, drawn for this page -->
+<svg hidden>
+  <symbol id="i-host" viewBox="0 0 24 24"><circle cx="12" cy="9" r="1.6"/><path d="M12 11v10M8.5 21 12 11l3.5 10M8.4 12.6a5 5 0 0 1 0-7.2M15.6 12.6a5 5 0 0 0 0-7.2M5.6 15.4a9 9 0 0 1 0-12.8M18.4 15.4a9 9 0 0 0 0-12.8"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></symbol>
+  <symbol id="i-recover" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M8 10a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0zM12 10v9M9.5 6.5 8 4M14.5 6.5 16 4M8 12H4M16 12h4M8 9 5 7M16 9l3-2M8 16l-3 2M16 16l3 2"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h11v12H8zM5 16V4h10"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2.5h10V19H3z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#7a2be0" stroke="none"/><path d="M12 7v10l-7-5zM19 7v10l-7-5z" fill="#fff" stroke="none"/></symbol>
+</svg>
+
+<header class="top wrap">
+  <a class="brand" href="#main">BIMBA-MULTIPLAYER</a>
+  <nav aria-label="Page">
+    <a href="#demo">Demo</a>
+    <a href="#start">Get started</a>
+    <a href="#antivirus">Antivirus</a>
+    <a href="https://github.com/2cey/bimba-mp">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <div>
+    <h1>Bimba-<br><span>Multiplayer</span></h1>
+    <p class="lead">Work in one FL Studio project together, live. Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples stay in sync.</p>
+    <p class="cta">
+      <a class="btn main" href="https://github.com/2cey/bimba-mp/releases/latest/download/Bimba-Multiplayer-Setup.exe">Download for Windows</a>
+      <a class="btn" href="https://github.com/2cey/bimba-mp">Source on GitHub</a>
+    </p>
+    <p class="small">Free. Windows 10 and 11, FL Studio 2024 to 2026. It is not code signed, so Windows warns about it: <a href="#antivirus">why, and how to check it</a>.</p>
+  </div>
+  <div class="mascot">
+    <canvas data-ring width="560" height="560" aria-hidden="true"></canvas>
+    <img src="bimba.webp" width="512" height="512" alt="Bimba, a grinning purple fruit in a cap">
+  </div>
+</section>
+
+<section id="demo" class="wrap">
+  <div class="demo-head">
+    <div>
+      <h2>Try the app here</h2>
+      <p>This is a demo: a copy of the app's windows that runs in your browser. The people are made up, the invite is fake and nothing is sent anywhere.</p>
+    </div>
+    <div class="demo-nav" role="group" aria-label="Demo screens">
+      <button type="button" data-go="start" aria-pressed="true">Start screen</button>
+      <button type="button" data-go="setup" aria-pressed="false">Settings</button>
+      <button type="button" data-go="session" aria-pressed="false">Live session</button>
+      <button type="button" id="still" aria-pressed="false">Pause motion</button>
+    </div>
+  </div>
+  <noscript><p class="note">The demo needs JavaScript. The rest of the page works without it.</p></noscript>
+
+  <div class="stage" id="stage">
+    <!-- schematic stand-in for FL Studio, on purpose not its real look -->
+    <section class="project" id="project" aria-label="Your project, simplified" hidden>
+      <div class="project-bar"><b>Your FL Studio, simplified</b><button type="button" id="closefl">Close FL</button></div>
+      <p>Click some steps. Your changes go to the others, and theirs land here.</p>
+      <h3>Pattern 3</h3>
+      <div class="pads" id="pattern" role="group" aria-label="Pattern 3. Arrow keys move, Space switches a step."></div>
+      <h3>Playlist</h3>
+      <div class="pads clips" id="playlist" role="group" aria-label="Playlist. Arrow keys move, Space switches a clip."></div>
+      <div id="cursors" aria-hidden="true"></div>
+    </section>
+
+    <div class="win" id="win" tabindex="-1" role="group" aria-label="Bimba-Multiplayer demo window">
+      <div class="titlebar"><span>BIMBA-MULTIPLAYER</span><em>demo</em><button type="button" id="winclose" aria-label="Back to the start screen"><svg><use href="#i-x"/></svg></button></div>
+
+      <div id="views">
+      <div data-view="start" class="v-start">
+        <div class="v-left">
+          <div class="mascot"><canvas data-ring width="400" height="400" aria-hidden="true"></canvas><img src="bimba.webp" width="512" height="512" alt=""></div>
+          <div class="slogan"><p>Make music<br><span>together</span></p><i class="dancer"></i></div>
+          <p class="as">You show up as <b data-me></b></p>
+          <fieldset id="fl"><legend>OPEN IN</legend></fieldset>
+        </div>
+        <div class="v-right">
+          <div id="cards"></div>
+          <button type="button" class="ver old" id="ver">demo build&ensp;·&ensp;Update</button>
+        </div>
+      </div>
+
+      <form data-view="setup" class="v-setup" id="setup" autocomplete="off" hidden>
+        <div class="setup-top"><h3>Settings</h3><i class="dancer"></i></div>
+        <label class="cap" for="dir">FL STUDIO FOLDER &nbsp;(the one with FL64.exe)</label>
+        <div class="row"><input id="dir" readonly><button type="button" class="btn" id="browse">Browse</button></div>
+        <p class="ok" id="found"></p>
+        <label class="cap" for="name">USERNAME &nbsp;(what others see)</label>
+        <div class="row name"><input id="name" maxlength="24" spellcheck="false" aria-describedby="namehelp"><p id="namehelp">Letters, digits, spaces, - _ .<br>Change it any time.</p></div>
+        <p class="cap">SAVED PEOPLE</p>
+        <div id="saved"></div>
+        <label class="sw"><span><b class="cap">DISCORD STATUS</b>Shows your project, tempo and who you're with.</span><input type="checkbox" role="switch" id="discord"></label>
+        <label class="sw"><span><b class="cap">LET PEOPLE IN WITHOUT ASKING</b><span id="autotext"></span></span><input type="checkbox" role="switch" id="auto"></label>
+        <p class="say" id="say" role="status"></p>
+        <div class="row ends"><button type="button" class="btn" id="newinvite">New invite</button><span></span><button type="button" class="btn" id="cancel">Cancel</button><button class="btn main">Save</button></div>
+      </form>
+
+      <div data-view="session" class="v-session" id="session" hidden>
+        <div class="hero-card">
+          <i class="dancer"></i>
+          <div class="now">
+            <div class="now-top"><h3 id="proj"></h3><span class="state" id="state"></span></div>
+            <p id="head"></p>
+            <div class="tempo"><strong id="bpm"></strong><span>BPM<i id="dots"><b></b><b></b><b></b><b></b></i></span><div id="seq" aria-hidden="true"></div></div>
+          </div>
+        </div>
+        <div class="crew">
+          <p class="cap split"><span>IN THE SESSION</span><span>CHANGES</span></p>
+          <div id="crew"></div>
+          <div class="row half"><button type="button" class="btn slim" id="copy"><svg><use href="#i-copy"/></svg><span>Copy invite link</span></button><button type="button" class="btn slim" id="folder"><svg><use href="#i-folder"/></svg><span>Open bimba folder</span></button></div>
+        </div>
+        <div class="act">
+          <p class="cap">ACTIVITY</p>
+          <ol id="feed" tabindex="0" aria-label="Activity"></ol>
+        </div>
+        <div class="bar" id="bar">
+          <button type="button" data-react="0"><i>🔥</i>Fire<kbd>1</kbd></button>
+          <button type="button" data-react="1"><i>💯</i>100<kbd>2</kbd></button>
+          <button type="button" data-react="2"><i><svg><use href="#i-back"/></svg></i>Run it back<kbd>3</kbd></button>
+          <button type="button" data-react="3"><i>💀</i>Dead<kbd>4</kbd></button>
+          <button type="button" class="btn main" id="moment"><svg><use href="#i-camera"/></svg><span>Save this moment</span></button>
+        </div>
+      </div>
+
+      <div data-view="wrap" class="v-wrap" hidden>
+        <p class="pink">SESSION WRAPPED</p>
+        <i class="dancer"></i>
+        <strong id="total"></strong>
+        <p class="lilac" id="cooked"></p>
+        <p id="wrapsub"></p>
+        <div id="rank"></div>
+        <button type="button" class="btn main" id="done">Done</button>
+      </div>
+      </div>
+
+      <div id="burst" aria-hidden="true" hidden></div>
+      <div id="ask" class="ask" role="alertdialog" aria-labelledby="asktext" hidden><div><p id="asktext"></p><div class="row ends" id="askbtns"></div></div></div>
+    </div>
+  </div>
+  <p class="status" id="status" role="status">Start with “Host a session”, or join with an invite.</p>
+</section>
+
+<section class="wrap sync">
+  <h2>What stays in sync</h2>
+  <ul class="words">
+    <li>Notes</li><li>Patterns</li><li>Playlist</li><li>Mixer</li><li>Channels</li><li>Plugin settings</li><li>Samples</li>
+  </ul>
+  <dl>
+    <div><dt>Join mid-session</dt><dd>Come in while others are already working.</dd></div>
+    <div><dt>Missing plugin warning</dt><dd>You are told when someone doesn't have a plugin you loaded.</dd></div>
+    <div><dt>Automatic backups</dt><dd>After a crash, “Recover after a crash” hosts and opens the newest one.</dd></div>
+    <div><dt>You decide who gets in</dt><dd>The host gets a popup for each new person. A setting can let them in without asking.</dd></div>
+    <div><dt>No server to run</dt><dd>No port forwarding either. The PCs connect directly, encrypted, or through n0's relays when they can't.</dd></div>
+    <div><dt>Reactions and Session Wrapped</dt><dd>Hit a key to react, and get a card with everyone's changes at the end. FL Studio 2024 and 2025.</dd></div>
+  </dl>
+</section>
+
+<section id="start" class="wrap start">
+  <h2>Get started</h2>
+  <ol>
+    <li><h3>Install</h3><p>Run <a href="https://github.com/2cey/bimba-mp/releases/latest/download/Bimba-Multiplayer-Setup.exe">Bimba-Multiplayer-Setup.exe</a>. Windows warns about it, because it is not code signed: <b>More info &gt; Run anyway</b>. Then pick a username.</p></li>
+    <li><h3>Host</h3><p>Click <b>Host a session</b>. FL Studio opens and your invite is copied.</p></li>
+    <li><h3>Send the invite</h3><p>Paste it to the people you want in. They need it once.</p></li>
+    <li><h3>Join</h3><p>They copy the invite, open the app and click <b>Add [your name] and join</b>. After that it is one click on <b>Join [your name]</b> while you host.</p></li>
+  </ol>
+  <p>To update later, press the version button at the bottom right of the start screen: green is current, yellow has an update, red is very old.</p>
+</section>
+
+<section class="wrap versions">
+  <div>
+    <h2>FL Studio versions</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Supported FL Studio versions">
+    <table>
+      <thead><tr><th scope="col">FL Studio</th><th scope="col">Builds</th><th scope="col">Plays with</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">2024</th><td>24.2.0 to 24.2.2</td><td>2025 (the 2024 person hosts)</td></tr>
+        <tr><th scope="row">2025</th><td>25.1.0 to 25.2.5</td><td>2025 and 2024 (the older FL hosts)</td></tr>
+        <tr><th scope="row">2026</th><td>26.1.0 to 26.2.3</td><td>2026, and joining a 2025 / 2024 host (experimental)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="small">Not every build has been tried live. Mixing 2026 with older versions <a href="https://github.com/2cey/bimba-mp#fl-studio-versions">has limits</a>.</p>
+  </div>
+  <div>
+    <h2>What you need</h2>
+    <ul class="need">
+      <li>Windows 10 or 11</li>
+      <li>FL Studio on every PC: a genuine, unmodified copy</li>
+      <li>The same third-party plugins on every PC</li>
+      <li>Your own backups. The app runs extra code inside FL Studio and can crash it</li>
+    </ul>
+    <p class="small">The host sees a log of what joiners change. Crash logs go to the developer only if you say yes when the app asks.</p>
+  </div>
+</section>
+
+<section id="antivirus" class="wrap av">
+  <h2>Your antivirus may flag it</h2>
+  <div class="cols">
+    <div>
+      <p>A few smaller engines on VirusTotal flag some of the files. The names they give point to guesses from how a file looks or behaves, not a match with known malware. Likely reasons:</p>
+      <ul>
+        <li>It is not code signed, and few people have run each new release.</li>
+        <li>It starts FL Studio and loads its own DLL into it, a method malware uses too. FL's files on disk are not changed.</li>
+        <li>It watches FL's window messages, connects PCs over the internet and can replace its own files to update.</li>
+      </ul>
+    </div>
+    <div>
+      <p>Check it yourself instead of taking our word:</p>
+      <ul>
+        <li><a href="https://github.com/2cey/bimba-mp/releases/latest">The release notes</a> link the VirusTotal result of every exe and dll, and give the SHA-256 of the installer.</li>
+        <li>A normal release goes out only if Microsoft Defender's engine there passes every file, or Microsoft's analysts reviewed a flagged one and removed the detection. Other engines may still flag some.</li>
+        <li><a href="https://github.com/2cey/bimba-mp">All the source is public</a>, and you can build it yourself.</li>
+      </ul>
+      <p>A scan is not a guarantee, and verdicts can change after a release.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>Not made by, affiliated with or endorsed by Image-Line. FL Studio is their trademark.</p>
+  <p><a href="https://github.com/2cey/bimba-mp/blob/main/LICENSE">License</a> <a href="https://github.com/2cey/bimba-mp#credits">Credits</a> <a href="https://github.com/2cey/bimba-mp/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>
