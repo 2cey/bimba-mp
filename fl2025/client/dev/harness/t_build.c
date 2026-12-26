@@ -165,6 +165,8 @@ int main(int argc, char **argv) {
         ok = ok && vst_missing(&pi) == 1;
         strcpy_s(pi.vst, sizeof(pi.vst), "CamelCrusher"); pi.path[0] = 0;       // installed on this PC
         ok = ok && vst_missing(&pi) == 0;
+        strcpy_s(pi.vst, sizeof(pi.vst), "SomeOtherName"); memcpy(pi.id, "rCaC", 4);   // same plugin, other name
+        ok = ok && vst_missing(&pi) == 0;
     }
     // an open editor window is not a change to a slot; anything else is
     {   // a window is one person's: opening or moving it is not a change, and a friend's state leaves ours alone

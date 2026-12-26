@@ -115,7 +115,7 @@ static void bar_celebrate(const char *before, const char *after) {
 }
 
 // ---- the plugin inside a saved channel / slot state (.fst = FLP events) ----
-typedef struct { char shown[96], internal[96], vst[96], path[520]; } PlugInfo;
+typedef struct { char shown[96], internal[96], vst[96], path[520], id[4]; } PlugInfo;   // id: a VST2's own 4 bytes
 
 static int plug_info_cb(void *ctx, int id, const unsigned char *p, size_t n, size_t at, size_t end) {
     PlugInfo *pi = (PlugInfo *)ctx;
@@ -131,6 +131,7 @@ static int plug_info_cb(void *ctx, int id, const unsigned char *p, size_t n, siz
             memcpy(&chunk, p + o, 4); memcpy(&len, p + o + 4, 8);
             o += 12;
             if (len > n - o) break;
+            if (chunk == 51 && len == 4) memcpy(pi->id, p + o, 4);
             if (chunk == 54) strncpy_s(pi->vst, sizeof(pi->vst), (const char *)p + o, min((size_t)len, sizeof(pi->vst) - 1));
             if (chunk == 55) strncpy_s(pi->path, sizeof(pi->path), (const char *)p + o, min((size_t)len, sizeof(pi->path) - 1));
             o += (size_t)len;
@@ -146,9 +147,10 @@ static void plug_info(const unsigned char *d, size_t n, PlugInfo *pi) {
     clean_line(pi->shown); clean_line(pi->vst);
 }
 
-// Looks through FL's plugin database (one .fst per installed plugin) for a VST by its own name.
+// Looks through FL's plugin database (one .fst per installed plugin) for a VST by its ID or its name. The name
+// alone is not enough: the database holds the scanned one ("Electra"), a saved state the loaded one ("ElectraX").
 // 1 found, 0 not there, -1 no database to judge by.
-static int db_has_vst(const wchar_t *dir, const char *vst, int depth) {
+static int db_has_vst(const wchar_t *dir, const PlugInfo *want, int depth) {
     wchar_t path[MAX_PATH * 2];
     WIN32_FIND_DATAW f;
     int result = -1;
@@ -160,7 +162,7 @@ static int db_has_vst(const wchar_t *dir, const char *vst, int depth) {
         if (f.cFileName[0] == L'.' || wcslen(dir) + len + 2 >= MAX_PATH * 2) continue;
         swprintf_s(path, MAX_PATH * 2, L"%s\\%s", dir, f.cFileName);
         if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            int r = depth < 3 ? db_has_vst(path, vst, depth + 1) : -1;
+            int r = depth < 3 ? db_has_vst(path, want, depth + 1) : -1;
             if (r > result) result = r;
         } else if (len > 4 && !_wcsicmp(f.cFileName + len - 4, L".fst")) {
             unsigned char b[4096];
@@ -170,7 +172,7 @@ static int db_has_vst(const wchar_t *dir, const char *vst, int depth) {
             if (ReadFile(file, b, sizeof(b), &got, NULL)) {
                 PlugInfo pi;
                 plug_info(b, got, &pi);
-                if (pi.vst[0]) { if (result < 0) result = 0; if (!_stricmp(pi.vst, vst)) result = 1; }
+                if (pi.vst[0]) { if (result < 0) result = 0; if (!_stricmp(pi.vst, want->vst) || (want->id[0] && !memcmp(pi.id, want->id, 4))) result = 1; }
             }
             CloseHandle(file);
         }
@@ -186,7 +188,7 @@ static int vst_missing(const PlugInfo *pi) {
         return 0;
     if (FAILED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, docs))) return 0;
     swprintf_s(db, MAX_PATH * 2, L"%s\\Image-Line\\FL Studio\\Presets\\Plugin database\\Installed", docs);
-    return db_has_vst(db, pi->vst, 0) == 0;
+    return db_has_vst(db, pi, 0) == 0;
 }
 
 // The host's name out of the server's welcome ("id","name","role" per peer). 0 when there is none.
