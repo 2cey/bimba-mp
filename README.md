@@ -2,6 +2,7 @@
 <h1 align="center">Bimba-Multiplayer</h1>
 <p align="center"><b>Make music together in FL Studio, live.</b><br>
 Everyone runs their own FL Studio; notes, plugins, mixer, playlist and samples stay in sync.</p>
+<p align="center"><a href="https://2cey.github.io/bimba-mp/"><b>Website and demo</b></a></p>
 <p align="center">
   <a href="https://github.com/2cey/bimba-mp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/2cey/bimba-mp?label=download&color=b04dff&style=for-the-badge"></a>
   <img alt="Downloads" src="https://img.shields.io/github/downloads/2cey/bimba-mp/total?color=ff4fb8&style=for-the-badge">

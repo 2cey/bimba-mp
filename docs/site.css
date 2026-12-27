@@ -263,6 +263,7 @@ legend { font: 600 12px var(--head); color: var(--faint); padding: 0 4px 5px; }
 .cursor span { position: absolute; left: 13px; top: 14px; padding: 0 7px; border-radius: 7px; background: var(--c); color: #140a22; font: 600 12px/18px var(--body); }
 
 /* ---- the rest of the page ---- */
+.intro { color: var(--dim); max-width: 62ch; margin-top: 12px; }
 .words { list-style: none; padding: 0; margin: 22px 0 44px; display: flex; flex-wrap: wrap; gap: 0 .5em; font: 700 clamp(2rem, 6vw, 4.3rem)/1.12 var(--head); letter-spacing: -.015em; color: #b679ff; }
 .words li:nth-child(4n+2) { color: #34d8c4; }
 .words li:nth-child(4n+3) { color: #ff6fb5; }
