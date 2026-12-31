@@ -229,8 +229,19 @@ function req(method, path, key, body, port = 8099) {
     await sleep(2500);
     ok(sh.closed === null && sj.closed === null, "self-hosted: no time limit / idle close");
     const Q = "ws://localhost:8095";
+    const health = () => new Promise((resolve, reject) => {
+      http.get("http://localhost:8095/health", res => {
+        res.resume();
+        resolve([res.statusCode, res.headers["x-bimba-session"]].join("/"));
+      }).on("error", reject);
+    });
+    ok(await health() === "200/idle", "a reachable relay alone is not a takeover");
     const open = await host("O1", "op", undefined, Q);
     ok(open.welcome.session === "01", "self-hosted without password: anyone hosts 01");
+    ok(await health() === "200/live", "a hosted session is ready for rejoin");
+    open.ws.close();
+    for (let i = 0; i < 30 && await health() !== "200/idle"; i++) await sleep(100);
+    ok(await health() === "200/idle", "a stopped session cannot attract returning hosts");
   }
 
   // data budget + upload size (:8094: ~3000 bytes per IP per day, files up to 1000 bytes)

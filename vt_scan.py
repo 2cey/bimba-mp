@@ -10,6 +10,9 @@ API = 'https://www.virustotal.com/api/v3'
 # SHA-256 -> submission id of files a Microsoft analyst cleared ("the detection has been removed"). VirusTotal
 # goes on showing its older verdict for them, so for exactly these bytes Microsoft's answer counts instead.
 CLEARED = {
+    'df9e2c14bc19f08d8841b5e7358921832548771a189aa909ced0f6772a914812': '4d77ab0b-8819-4cc1-bd91-fbc01cd22726',
+    '0a555abb885cc99cb132acb23030993127bfa11b29338ba777bfb7d95ba337c4': '866f8b1c-3f4a-4623-a4eb-3533e6c880aa',
+    'cd0e5d2045b9b853fa2458e119fdd02f64855174fca51497b44057c7d11c1703': 'dcb46de5-48a7-4466-97c3-0c1f7d000cc4',
     'e17f20ec3196c22cbf1937d74b3a37d274b87acd09d8e875af92d346771418e4': '357486ef-2b47-4f1e-9789-04d41e599bf3',
     '039a7a09e913de3c7d117359d37121e1e6fe4f556041b81ea28c71f06f80edaf': '4b031244-e6b5-4462-8ef2-a570cb475368',
     '3013b4355acd7d02367030445b3ac86625737c93b17b986d1bb6301d7320b002': 'adeb9e53-bea7-45e7-b46e-d401afe53b13',

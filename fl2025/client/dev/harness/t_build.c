@@ -17,6 +17,22 @@ int main(int argc, char **argv) {
           && !build_can_load("?", "25.2.4.5242")
           && build_can_load("24.2.2.4597", "25.2.3.5171")     // FL 2024 hosting a 2025 friend
           && !build_can_load("25.2.3.5171", "24.2.2.4597");   // never the other way
+    {   // Insert 9, slot 2 changed plugins before parameter 1 went from 1 to 500.
+        Slot knob = {0};
+        Unit fx = {0};
+        int unit, track, slot;
+        knob.id = 0x72428001u;
+        knob.last = 500;
+        knob.sendPending = 1;
+        fx.inst = &fx;
+        ok = ok && plug_param_unit(knob.id, &unit, &track, &slot) && unit == U_FX && track == 9 && slot == 2;
+        ok = ok && fx_param_stale(&knob, &fx, &knob) && !knob.sendPending;
+        fx.identAt = 123;
+        ok = ok && fx_param_stale(&knob, &fx, &fx);
+        fx.identAt = 0;
+        ok = ok && !fx_param_stale(&knob, &fx, &fx) && fx_param_stale(&knob, &fx, NULL);
+        ok = ok && !plug_param_unit(0x72421f01u, &unit, &track, &slot);
+    }
     // a newer preset gets our stamp; an older one and another release keep theirs
     {
         static const unsigned char head[] = "FLhd\6\0\0\0\0\0\0\0\0\0FLdt\x13\0\0\0\xC7\x0C";
@@ -78,6 +94,19 @@ int main(int argc, char **argv) {
         ok = ok && at > 0 && at < 1000;
         for (i = 0; i < 60; i++) at = cur_ease(at, 1000, 15);
         ok = ok && at == 1000;
+    }
+    // the playlist's drawn-clip list is found from the loop that walks it, and only if found exactly once
+    {
+        static const unsigned char loop[] =
+            "\x48\x8b\x85\xf0\0\0\0\x48\x8b\x80\x18\x06\0\0\x83\x78\x10\0\x0f\x8e\x5e\x03\0\0"
+            "\x48\x8b\x85\xf0\0\0\0\x48\x8b\x98\x18\x06\0\0\x33\xc0";
+        unsigned char code[128] = { 0x90 };
+        memcpy(code + 1, loop, 40);
+        ok = ok && pl_drawn_ofs(code, sizeof(code)) == 0x618 && pl_drawn_ofs(code, 40) == 0;
+        code[1 + 34] = 0x20;                            // the two loads disagree: not the loop
+        ok = ok && pl_drawn_ofs(code, sizeof(code)) == 0;
+        memcpy(code + 1, loop, 40); memcpy(code + 60, loop, 40);
+        ok = ok && pl_drawn_ofs(code, sizeof(code)) == 0;      // two matches: don't guess
     }
     // a value FL only showed for a moment is sent again after a pause that changed nothing
     ok = ok && proj_stale(10000, 9990, 12800, 2561) && proj_stale(10000, 10005, 12800, 2561)
@@ -159,6 +188,10 @@ int main(int argc, char **argv) {
             memcpy(data + m, i ? file : vst, (size_t)len); m += (size_t)len;
         }
         f[o++] = 213; f[o++] = (unsigned char)m; memcpy(f + o, data, m); o += m;
+        ok = ok && !is_zenology(f, o);
+        memcpy(f + o - m + 16, "ZENOLOGY", 9);
+        ok = ok && is_zenology(f, o);
+        memcpy(f + o - m + 16, vst, strlen(vst));
         plug_info(f, o, &pi);
         ok = ok && !strcmp(pi.vst, vst) && !strcmp(pi.path, file) && !strcmp(pi.shown, "bass  1 ");
         printf("plugin database says %s is %s\n", pi.vst, vst_missing(&pi) ? "missing" : "there (or there is no database)");
@@ -167,6 +200,28 @@ int main(int argc, char **argv) {
         ok = ok && vst_missing(&pi) == 0;
         strcpy_s(pi.vst, sizeof(pi.vst), "SomeOtherName"); memcpy(pi.id, "rCaC", 4);   // same plugin, other name
         ok = ok && vst_missing(&pi) == 0;
+    }
+    {
+        Unit u = {0};
+        u.zenBefore = 17;
+        ok = ok && zen_retry(&u, 17, 0) && !zen_retry(&u, 17, 0);
+        u.zenBefore = 17;
+        ok = ok && !zen_retry(&u, 18, 0) && !u.zenBefore;
+        u.zenBefore = 17;
+        ok = ok && !zen_retry(&u, 17, 1) && !u.zenBefore;
+        g_clipArr = 0;
+        g_clipHash = 0;
+        timeline_changed(-1);
+        timeline_changed(1);
+        ok = ok && !timeline_take(0);
+        timeline_changed(0);
+        g_clipHash = 1;
+        timeline_changed(-1);
+        timeline_changed(-1);
+        ok = ok && timeline_take(0) && !timeline_take(0);
+        timeline_changed(0);
+        ok = ok && !timeline_take(1) && !timeline_take(0);
+        g_clipArr = -1; g_clipHash = 0;
     }
     // a mixer track count only passing through is not an added track
     ok = ok && !mix_settled(18, 100000) && mix_settled(18, 102000) && !mix_settled(127, 102100)

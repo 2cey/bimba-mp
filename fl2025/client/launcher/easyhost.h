@@ -272,7 +272,11 @@ static int rejoin(const wchar_t *here) {
     unsigned long long age = (unsigned long long)time(NULL) - _wcstoui64(when, NULL, 10);
     if (age > 12 * 3600) return 0;
     swprintf_s(ticket, TICKET_MAX, L"endpointa%saa", saved);
-    if (join_start_easy(here, ticket, pw, 0, L"The new host", why, 256) == 1) return 1;
+    if (join_start_easy(here, ticket, pw, 0, L"The new host", why, 256) == 1) {
+        // Older relays only report liveness. Never let a stale takeover redirect every Host click.
+        flimcfg_set(L"rejoin", NULL);
+        return 1;
+    }
     if (age > 600) flimcfg_set(L"rejoin", NULL);             // nobody took over (young: they may still be starting)
     return 0;
 }
@@ -363,20 +367,30 @@ static int host_start_easy(const wchar_t *here, wchar_t *invite, int cap, wchar_
 }
 
 // Is a Bimba-Multiplayer server at the other end of the local door?
-static int server_answers(int port) {
+static int server_probe(int port, int needSession) {
+    wchar_t state[16] = L"";
+    DWORD bytes = sizeof(state);
     HINTERNET s, c = NULL, r = NULL;
     DWORD status = 0, size = sizeof(status);
     if ((s = WinHttpOpen(L"Bimba-Multiplayer", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0)) == NULL) return 0;
     WinHttpSetTimeouts(s, 10000, 10000, 20000, 20000);
     if ((c = WinHttpConnect(s, L"127.0.0.1", (INTERNET_PORT)port, 0)) != NULL
         && (r = WinHttpOpenRequest(c, L"GET", L"/health", NULL, NULL, NULL, 0)) != NULL
-        && WinHttpSendRequest(r, NULL, 0, NULL, 0, 0, 0) && WinHttpReceiveResponse(r, NULL))
+        && WinHttpSendRequest(r, NULL, 0, NULL, 0, 0, 0) && WinHttpReceiveResponse(r, NULL)) {
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
+        if (needSession && status == 200) {
+            if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CUSTOM, L"X-Bimba-Session", state, &bytes, NULL)) {
+                if (wcscmp(state, L"live")) status = 0;
+            } else if (GetLastError() != ERROR_WINHTTP_HEADER_NOT_FOUND) status = 0;
+        }
+    }
     if (r) WinHttpCloseHandle(r);
     if (c) WinHttpCloseHandle(c);
     WinHttpCloseHandle(s);
     return status == 200;
 }
+
+static int server_answers(int port) { return server_probe(port, 0); }
 
 // Opens a local door to the friend's PC and points the engine at it.
 // 1: ready, 2: installed the host's newer build first (restart the app), 0: failed.
@@ -397,7 +411,7 @@ static int join_start_easy(const wchar_t *here, const wchar_t *ticket, const wch
     CloseHandle(CreateThread(NULL, 0, drain_pipe, err, 0, NULL));
     if (!wait_port(port, 20000)) { swprintf_s(why, whycap, L"Couldn't use that invite. Ask your friend for a new one."); return 0; }
     g_joinPort = port;
-    if (friendName && !server_answers(port)) {
+    if (friendName && !server_probe(port, 1)) {
         swprintf_s(why, whycap, L"%s isn't hosting right now (or changed their invite).", friendName);
         return 0;
     }

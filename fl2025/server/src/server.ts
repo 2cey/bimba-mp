@@ -144,6 +144,11 @@ const httpServer = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/octet-stream" });
     fs.createReadStream(update).on("error", () => res.destroy()).pipe(res);
   } else if (url === "/health" || url === "/") {
+    // The local server can outlive its FL host. Preserve the legacy liveness response.
+    if (!PUBLIC && url === "/health") {
+      res.setHeader("X-Bimba-Session", sessions.has("01") ? "live" : "idle");
+      res.setHeader("Cache-Control", "no-store");
+    }
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("flim-server ok\n");
   } else if (req.method === "GET" && slotId(url.slice(1)) && url.length === 3) {

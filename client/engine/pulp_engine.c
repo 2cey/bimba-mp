@@ -2025,6 +2025,8 @@ static void do_addch(const QItem *it) {
     }                                                     // after the add (a replay) must not be overwritten by it
 }
 
+static void playlist_refresh(void);
+
 // A peer deleted channel a of the list everyone has (it->mode = that list's length then).
 static void do_delch(const QItem *it) {
     void **items; int n = chan_list(&items), nk = g_nChKnown, a = it->a, j;
@@ -2040,6 +2042,7 @@ static void do_delch(const QItem *it) {
         int m, i, ok = 1;
         memcpy(was, items, sizeof(void *) * (size_t)n);
         __try { g_delChannel((unsigned)j, 0, DELCHAN_FLAGS); } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("chan.del faulted"); ok = 0; }
+        playlist_refresh();      // before FL repaints: its drawn-clip list may name the channel that is gone
         m = chan_list(&after);                              // just that channel gone, the others as they were
         ok = ok && (after || !m) && m == n - 1;
         for (i = 0; ok && i < m; i++) ok = after[i] == was[i < j ? i : i + 1];
@@ -2829,7 +2832,11 @@ static unsigned char *clips_copy(int arr, unsigned *n) {
     return buf;
 }
 
+#include "pl_drawn.h"
+#define PL_GRID       0xd2c        // playlist form: TEventPanel_AU (clip grid)
+
 static void playlist_refresh(void) {
+    pl_forget_drawn(g_flBase, g_flBase + (PLFORM_VA - IMG_BASE), PL_GRID);
     __try {
         void *form = **(void ***)(g_flBase + (PLFORM_VA - IMG_BASE));
         if (form) ((formfn_t)(g_flBase + (PLREFRESH_VA - IMG_BASE)))(form);
@@ -6563,7 +6570,6 @@ static void focus_summary(char *out, int cap, const char *sep) {
 #define ED_TICKSPERPX 0xb04        //   double: ticks per pixel (horizontal zoom)
 #define ED_HSCROLL    0xb14        //   int: horizontal scroll, pixels
 #define PR_GRID       0xc68        // piano roll form: TEventPanel_PR (note grid)
-#define PL_GRID       0xd2c        // playlist form: TEventPanel_AU (clip grid)
 #define CTL_BOUNDS    0x90         // control: Left, Top, Width, Height in its form's client area
 #define GRID_VSCROLL  0x3fc        // grid panel: vertical scroll, pixels
 #define PR_TOPKEY     0x418        // piano roll grid: y = (topkey - key) * keyh - vscroll

@@ -5,8 +5,7 @@ functions, and syncs the changes through a small relay server.
 
 ## Rules
 
-- **Only genuine FL Studio**, unmodified, from Image-Line (their DLLs are DigiCert signed). Never a cracked or
-  patched one. Never commit FL files, projects, samples, logs, dumps, keys or report addresses.
+- **Use only genuine FL Studio from Image-Line.** Never commit FL files, projects, samples, logs, dumps, keys or report addresses.
 - **Ask the person** before you start FL Studio, open their projects, install anything, or load their plugins.
   Test on copies of projects.
 - Never add an antivirus exclusion, telemetry, or a new server the app talks to.

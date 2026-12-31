@@ -20,11 +20,11 @@ rc /nologo /fo "%OUT%\flim_engine.res" "%ROOT%engine\flim_engine.rc"
 if errorlevel 1 exit /b 1
 
 echo === compiling engine DLL ===
-py -3.12 "%ROOT%..\..\keep.py" "%OUT%\bimba_engine.dll" "%ROOT%engine" "%ROOT%common" "%ROOT%launcher\flim.ico" "%~f0"
+py -3.12 "%ROOT%..\..\keep.py" "%OUT%\bimba_engine.dll" "%ROOT%engine" "%ROOT%common" "%ROOT%launcher\flim.ico" "%ROOT%..\..\client\engine\pl_drawn.h" "%~f0"
 if not errorlevel 1 goto engine_done
 cl /nologo /O2 /W3 /LD "%ROOT%engine\flim_engine.c" "%OUT%\flim_engine.res" /Fe:"%OUT%\bimba_engine.dll" /Fo:"%OUT%\\" winhttp.lib /link /RELEASE
 if errorlevel 1 exit /b 1
-py -3.12 "%ROOT%..\..\keep.py" --save "%OUT%\bimba_engine.dll" "%ROOT%engine" "%ROOT%common" "%ROOT%launcher\flim.ico" "%~f0"
+py -3.12 "%ROOT%..\..\keep.py" --save "%OUT%\bimba_engine.dll" "%ROOT%engine" "%ROOT%common" "%ROOT%launcher\flim.ico" "%ROOT%..\..\client\engine\pl_drawn.h" "%~f0"
 :engine_done
 
 echo === update signing key ===

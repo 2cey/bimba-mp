@@ -1990,6 +1990,7 @@ typedef struct {
     DWORD baseAt;            // when the current hash baseline was taken
     uint64_t seen;           // a change the sweep found and is holding for a second look (0 = none)
     DWORD recheckAt;         // take that second look at this tick
+    uint64_t zenBefore;      // local state before a remote ZENOLOGY preset, until the settled save
 } Unit;
 
 #define BURST_PARAMS     8       // params of one unit changing in one poll tick = preset load
@@ -2242,6 +2243,15 @@ static int sweep_may_send(Unit *u, uint64_t h, int inWindow) {
     return 0;
 }
 
+enum { LOAD_ZEN_RETRY = 2 };
+static int is_zenology(const unsigned char *d, size_t n);
+static void plug_reload(int unit, int a, int b, int retry);
+static int zen_retry(Unit *u, uint64_t current, int edited) {
+    uint64_t before = u->zenBefore;
+    u->zenBefore = 0;
+    return before && before == current && !edited;
+}
+
 static void do_snap(const QItem *it) {
     Unit *u = unit_ptr(it->unit, it->a, it->b);
     size_t n = 0;
@@ -2256,6 +2266,15 @@ static void do_snap(const QItem *it) {
     int userSince = g_lastInput && (LONG)(g_lastInput - u->baseAt) > 0;
     int send = 0;
     char key[32];
+    // A cold start can finish after the next preset load. Keep the agreed bytes until
+    // the settled save, and retry once only if FL still saves the exact previous state.
+    if (u->zenBefore && !userSince && u->baselineAt &&
+        (it->mode == SNAP_SWEEP || it->mode == SNAP_BASELINE)) { free(d); return; }
+    if (u->zenBefore && zen_retry(u, h, userSince || it->mode != SNAP_BASELINE || u->inst != plugin_inst(unit_obj(it->unit, it->a, it->b)))) {
+        free(d);
+        plug_reload(it->unit, it->a, it->b, 1);
+        return;
+    }
     switch (it->mode) {
     case SNAP_SWEEP:
     case SNAP_IF_DIFF:
@@ -2309,6 +2328,8 @@ static void do_load(const QItem *it) {
         size_t m = 0;
         unsigned char *own = unit_save(it->unit, it->a, it->b, &m);
         uint64_t hown = own ? state_hash(own, m) : 0;
+        u->zenBefore = it->unit == U_CH && it->mode != LOAD_ZEN_RETRY && in && own && hin != hown &&
+                       is_zenology(in, n) && is_zenology(own, m) ? hown : 0;
         if (in) {
             winbytes_keep(in, n, own, m);                     // our windows stay as they are
             write_bytes(it->path, in, n);
@@ -2325,6 +2346,7 @@ static void do_load(const QItem *it) {
     __try { r = g_loadPreset(w, unit_mask(it->unit), obj, 0); }
     __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("LOAD faulted unit=%d %d/%d", it->unit, it->a, it->b); }
     dstr_free(w);
+    if (r < 0) u->zenBefore = 0;
     u->inst = plugin_inst(obj);                 // ours: the structure scan must not report it back
     // The load moved this unit's params; take them as the new truth right away
     // (instead of ignoring local edits for seconds), plus a short window for
@@ -2393,10 +2415,13 @@ static void do_addch(const QItem *it) {
     }
 }
 
+static void playlist_refresh(void);
+
 static void do_delch(const QItem *it) {
     void **items; int n = chan_list(&items);
     if (it->a < 0 || it->a >= n) { logmsg("chan.del: index %d out of range (%d)", it->a, n); return; }
     __try { g_delChannel((unsigned)it->a, 0, DELCHAN_FLAGS); } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("chan.del faulted"); }
+    playlist_refresh();      // before FL repaints: its drawn-clip list may name the channel that is gone
     units_shift_after_delete(it->a, n);
     known_from_list();
     notes_rebaseline();
@@ -2773,6 +2798,7 @@ static void redraw_editors(void);
 // Replace pattern p's notes with recs[0..n). Main thread. Selection is local: incoming
 // selection bits are dropped, and notes this user had selected stay selected when an
 // identical note (ignoring the bit) is still there after the replace.
+static void timeline_changed(int arr);
 static void notes_apply(int p, const unsigned char *recs, unsigned n) {
     unsigned i, j, nold = 0;
     int k;
@@ -2827,6 +2853,7 @@ static void notes_apply(int p, const unsigned char *recs, unsigned n) {
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("NOTES grid refresh faulted"); }
     }
+    timeline_changed(-1);
     at_step("notes_apply: redraw the editors");
     redraw_editors();
     at_step("notes_apply: hash the pattern");
@@ -3069,7 +3096,10 @@ static unsigned char *clips_copy(int arr, unsigned *n) {
     return buf;
 }
 
+#include "../../../client/engine/pl_drawn.h"
+
 static void playlist_refresh(void) {
+    pl_forget_drawn(g_flBase, g_flBase + (PLFORM_VA - IMG_BASE), g_fl.PL_GRID);
     __try {
         void *form = **(void ***)(g_flBase + (PLFORM_VA - IMG_BASE));
         if (form) {
@@ -3134,6 +3164,7 @@ static void clips_apply(int arr, const unsigned char *recs, unsigned n) {
     LeaveCriticalSection(note_lock());
     free(old); free(in);
     playlist_refresh();
+    timeline_changed(arr);
     if (arr == g_clipArr) { g_clipSeen = g_clipHash = clips_hash(arr); g_clipChangedAt = 0; }
     g_clipSuppress = GetTickCount() + NOTES_SETTLE_MS;
     g_clipRebaseUntil = GetTickCount() + CLIP_REBASE_MS;
@@ -4043,6 +4074,12 @@ static void cursor_update(void);
 
 // Any thread: set the status text (UTF-8) and repaint the bar.
 #include "flim_extras.h"
+
+static int is_zenology(const unsigned char *d, size_t n) {
+    PlugInfo pi;
+    plug_info(d, n, &pi);
+    return !_stricmp(pi.vst[0] ? pi.vst : pi.shown, "ZENOLOGY") && !strcmp(pi.internal, "Fruity Wrapper");
+}
 
 static void slog_unit(const char *verb, int unit, int a, int b, const unsigned char *d, size_t n, int warn) {
     PlugInfo pi;
@@ -6024,18 +6061,34 @@ static int load_queued(int unit, int a, int b) {
 
 // Main thread: reload the plugin's last agreed state (our state change lost to the lock holder).
 static void plug_revert_state(int unit, int a, int b) {
+    plug_reload(unit, a, b, 0);
+}
+static void plug_reload(int unit, int a, int b, int retry) {
     unsigned char *d = NULL;
     unsigned n = 0;
     if (load_queued(unit, a, b)) return;         // the holder's newer state is about to replace ours anyway
     EnterCriticalSection(&g_ulockLock);
     UState *s = plug_last(unit, a, b);
-    if (s && s->known && s->n) { d = (unsigned char *)malloc(s->n); memcpy(d, s->d, s->n); n = s->n; }
+    if (s && s->known && s->n) {
+        d = (unsigned char *)malloc(s->n);
+        if (d) { memcpy(d, s->d, s->n); n = s->n; }
+    }
     LeaveCriticalSection(&g_ulockLock);
     if (!d) { logmsg("PLUG %s %d/%d: no agreed state to revert to", unit == U_CH ? "ch" : "fx", a, b); return; }
     char *path = tmp_path("rv");
     FILE *f = NULL;
     if (fopen_s(&f, path, "wb") == 0 && f) {
-        fwrite(d, 1, n, f); fclose(f);
+        size_t written = fwrite(d, 1, n, f);
+        if (fclose(f) || written != n || load_queued(unit, a, b)) {
+            DeleteFileA(path); free(path); free(d); return;
+        }
+        if (retry) {
+            QItem item = {0};
+            item.unit = unit; item.a = a; item.b = b; item.path = path; item.mode = LOAD_ZEN_RETRY;
+            logmsg("PLUG ZENOLOGY ch %d still on previous state, retrying once", a);
+            do_load(&item);
+            DeleteFileA(path); free(path); free(d); return;
+        }
         enqueue_unit(T_LOAD, unit, a, b, 0, path);
         logmsg("PLUG %s %d/%d: reverting to the agreed state (%u bytes)", unit == U_CH ? "ch" : "fx", a, b, n);
     } else free(path);
@@ -7260,13 +7313,37 @@ static void run_task(const QItem *it) {
     if (remoteHeavy) wguard_pass();
 }
 
+// Split-by-channel can deliver clips before the notes that determine their lengths.
+// Refresh the active timeline once after the batch, outside the note lock.
+static int pendingTimeline = -1;
+static void timeline_changed(int arr) {
+    if (arr < 0 && !g_clipHash) return;
+    if (arr < 0 || arr == g_clipArr) pendingTimeline = g_clipArr;
+}
+static int timeline_take(int active) {
+    int arr = pendingTimeline;
+    pendingTimeline = -1;
+    return arr >= 0 && arr == active;
+}
+static void timeline_flush(void) {
+    if (pendingTimeline < 0 || !timeline_take(cur_arr())) return;
+    __try {
+        void *form = **(void ***)(g_flBase + (PLFORM_VA - IMG_BASE));
+        if (form) {
+            ((formfn_t)(g_flBase + (MARKREFRESH_VA - IMG_BASE)))(form);
+            playlist_refresh();
+            ((setmod_t)(g_flBase + (MODIFIED_VA - IMG_BASE)))(1);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { logmsg("CLIPS timeline refresh faulted"); }
+}
+
 static void run_task_inner(const QItem *it) {
     switch (it->type) {
     case T_SNAP:   do_snap(it); break;
     case T_LOAD:   do_load(it); DeleteFileA(it->path); free(it->path); break;
     case T_ADDCH:  do_addch(it); break;      // hands it->path on to a T_LOAD
     case T_DELCH:  do_delch(it); break;
-    case T_STRUCT: do_struct(); break;
+    case T_STRUCT: do_struct(); timeline_flush(); break;
     case T_FULL:   do_full(); break;
     case T_ORDER:  do_order(it); free(it->order); break;
     case T_FXCLEAR: do_fxclear(it); break;
@@ -7336,6 +7413,19 @@ static void drain_queue_mainthread(void) {
             LeaveCriticalSection(&g_slotLock);
         }
         uint32_t r = write_value(it.id, it.v);
+        if (r == REC_NONE) {
+            // A refused write is not a local edit. Do not echo the old value or light up the knob.
+            if (s) {
+                uint32_t back = read_value(it.id);
+                EnterCriticalSection(&g_slotLock);
+                s->last = back;
+                s->sendPending = 0;
+                InterlockedIncrement(&s->gen);
+                LeaveCriticalSection(&g_slotLock);
+            }
+            logmsg("APPLY rejected id=0x%08x v=%u", it.id, it.v);
+            continue;
+        }
         if (s) InterlockedIncrement(&s->gen);
         {
             int un, ua, ub;
@@ -7464,11 +7554,20 @@ static void param_send(Slot *s, const char *key, uint32_t v, DWORD now) {
     s->sendPending = 0;
 }
 
+// FL reuses the same parameter IDs when effects trade slots. The replacement's
+// complete preset follows after settling. Sending its knobs first can fault the old effect.
+static int fx_param_stale(Slot *s, Unit *u, void *current) {
+    if (current && current == u->inst && !u->identAt) return 0;
+    s->sendPending = 0;
+    return 1;
+}
+
 static void param_send_pending(Slot *s, DWORD now) {
     char key[32];
     int unit, a, b;
     uint32_t v = s->last;
     Unit *pu = plug_param_unit(s->id, &unit, &a, &b) ? unit_ptr(unit, a, b) : NULL;
+    if (pu && unit == U_FX && fx_param_stale(s, pu, plugin_inst(fx_obj(a, b)))) return;
     if (pu && pu->burst) plug_key(unit, a, b, key, sizeof(key));
     else {
         if (s->lockedByPeer) { s->sendPending = 0; return; }   // lost it meanwhile: the holder's value wins
@@ -7683,7 +7782,8 @@ static DWORD WINAPI pollThread(LPVOID p) {
             if (v != prev && v != REC_NONE && prev != REC_NONE) {
                 int unit, a, b;
                 Unit *u = unit_of_id(s->id, &unit, &a, &b) ? unit_ptr(unit, a, b) : NULL;
-                if (u && now < u->suppressUntil) continue;   // caused by a remote state load
+                if (u && now < u->suppressUntil) { s->sendPending = 0; continue; }
+                if (u && unit == U_FX && fx_param_stale(s, u, plugin_inst(fx_obj(a, b)))) continue;
                 g_changes[nc].s = s; g_changes[nc].prev = prev; g_changes[nc].v = v; nc++;
             } else if (s->sendPending && now - s->lastSent >= PARAM_SEND_MS) {
                 param_send_pending(s, now);                  // a coalesced change: its newest value
